@@ -1,0 +1,156 @@
+package com.affiliateLink.profile.internal.service;
+
+import com.affiliateLink.common.AuthenticationFailedException;
+import com.affiliateLink.profile.internal.dto.LoginRequest;
+import com.affiliateLink.profile.internal.dto.LoginResponse;
+import com.affiliateLink.profile.internal.entity.Profile;
+import com.affiliateLink.profile.internal.entity.Publisher;
+import com.affiliateLink.profile.internal.entity.enumStatus.status;
+import com.affiliateLink.profile.internal.entity.enums.Role;
+import com.affiliateLink.profile.internal.repository.ProfileRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AuthenticationServiceTest {
+
+    @Mock
+    private AuthenticationManager authenticationManager;
+
+    @Mock
+    private ProfileRepository profileRepository;
+
+    @Mock
+    private JwtService jwtService;
+
+    @InjectMocks
+    private AuthenticationService authenticationService;
+
+    private final LoginRequest request =
+            new LoginRequest("user@example.com", "Password123");
+
+    private Profile profile(status accountStatus) {
+        Publisher publisher = new Publisher();
+        publisher.setEmail("user@example.com");
+        publisher.setPassword("encoded-password");
+        publisher.setRole(Role.PUBLISHER);
+        publisher.setStatu(accountStatus);
+        return publisher;
+    }
+
+    @Test
+    void shouldReturnTokensWhenCredentialsAreValid() {
+
+        // Given
+        Profile profile = profile(status.ACTIVE);
+
+        when(authenticationManager.authenticate(any()))
+                .thenReturn(null);
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+        when(jwtService.generateAccessToken(profile))
+                .thenReturn("access-token");
+        when(jwtService.generateRefreshToken(profile))
+                .thenReturn("refresh-token");
+        when(jwtService.getAccessTokenExpirationSeconds())
+                .thenReturn(900L);
+
+        // When
+        LoginResponse response = authenticationService.login(request);
+
+        // Then
+        assertThat(response.accessToken()).isEqualTo("access-token");
+        assertThat(response.refreshToken()).isEqualTo("refresh-token");
+        assertThat(response.tokenType()).isEqualTo("Bearer");
+        assertThat(response.expiresIn()).isEqualTo(900L);
+    }
+
+    @Test
+    void shouldRejectInvalidCredentials() {
+
+        // Given
+        when(authenticationManager.authenticate(any()))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        // When & Then
+        assertThatThrownBy(() -> authenticationService.login(request))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Invalid email or password");
+    }
+
+    @Test
+    void shouldRejectPendingAccount() {
+
+        // Given
+        when(authenticationManager.authenticate(any()))
+                .thenThrow(new DisabledException("Disabled"));
+
+        // When & Then
+        assertThatThrownBy(() -> authenticationService.login(request))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Account is not active");
+    }
+
+    @Test
+    void shouldRejectSuspendedAccount() {
+
+        // Given
+        Profile profile = profile(status.SUSPENDED);
+
+        when(authenticationManager.authenticate(any()))
+                .thenReturn(null);
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+
+        // When & Then
+        assertThatThrownBy(() -> authenticationService.login(request))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Account is not active");
+    }
+
+    @Test
+    void shouldRejectLegacyAccountWithoutPassword() {
+
+        // Given
+        Profile profile = profile(status.ACTIVE);
+        profile.setPassword(null);
+
+        when(authenticationManager.authenticate(any()))
+                .thenReturn(null);
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+
+        // When & Then
+        assertThatThrownBy(() -> authenticationService.login(request))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("This account cannot log in because it has no password");
+    }
+
+    @Test
+    void shouldRejectUnknownUser() {
+
+        // Given
+        when(authenticationManager.authenticate(any()))
+                .thenReturn(null);
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.empty());
+
+        // When & Then
+        assertThatThrownBy(() -> authenticationService.login(request))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Invalid email or password");
+    }
+}

@@ -238,3 +238,74 @@ Vérifier la configuration de la connexion PostgreSQL dans `application.properti
 ## Résultat attendu
 
 Un module Profile fonctionnel, organisé par domaine, qui permet de gérer les comptes des publishers et des advertisers, de contrôler leurs statuts et d'exposer une API REST conforme aux exigences du brief.
+
+## Authentication (AS-4, AS-5, AS-6)
+
+Authentication is implemented with Spring Security and JWT access and refresh
+tokens.
+
+### Configuration
+
+The JWT signing secret is **never committed**. It must be provided through the
+`JWT_SECRET` environment variable. The value must be a Base64-encoded secret of at
+least 256 bits (32 bytes).
+
+```bash
+# PowerShell
+$env:JWT_SECRET="<base64-encoded-256-bit-secret>"
+
+# Bash
+export JWT_SECRET="<base64-encoded-256-bit-secret>"
+```
+
+Token lifetimes are configured in `application.yml`:
+
+| Token | Property | Default |
+|---|---|---|
+| Access token | `jwt.access-token-expiration` | 15 minutes (`900000` ms) |
+| Refresh token | `jwt.refresh-token-expiration` | 7 days (`604800000` ms) |
+
+Tests use a separate dummy secret in `src/test/resources/application.properties`.
+
+### Endpoints
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `POST` | `/api/auth/login` | Public | Authenticate and receive access + refresh tokens |
+| `POST` | `/api/publishers` | Public | Publisher registration |
+| `POST` | `/api/advertisers` | Public | Advertiser registration |
+| All other endpoints | - | Bearer access token | Protected |
+
+### Login
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "Password123"
+}
+```
+
+Successful response (`200 OK`):
+
+```json
+{
+  "accessToken": "<jwt>",
+  "refreshToken": "<jwt>",
+  "tokenType": "Bearer",
+  "expiresIn": 900
+}
+```
+
+Invalid credentials, inactive (`PENDING`/`SUSPENDED`) accounts and legacy accounts
+without a password are rejected with `401 Unauthorized` using the same
+`ApiResponse` error format as the other endpoints.
+
+### References
+
+- Spring Security reference: <https://docs.spring.io/spring-security/reference/>
+- Spring Security authentication: <https://docs.spring.io/spring-security/reference/servlet/authentication/index.html>
+- JJWT documentation: <https://github.com/jwtk/jjwt>
+- JJWT signing keys: <https://github.com/jwtk/jjwt#signing-keys>

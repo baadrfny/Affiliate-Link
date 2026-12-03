@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @Testcontainers
 class AffiliateLinkIT {
 
@@ -55,6 +55,7 @@ class AffiliateLinkIT {
                     "lastName": "Amrani",
                     "niche": "%s",
                     "email": "%s",
+                    "password": "Password123",
                     "bio": "Test publisher",
                     "country": "Morocco"
                 }
@@ -73,6 +74,7 @@ class AffiliateLinkIT {
                     "companyName": "Test Company",
                     "sector": "Technology",
                     "email": "%s",
+                    "password": "Password123",
                     "website": "https://example.com"
                 }
                 """.formatted(email);
