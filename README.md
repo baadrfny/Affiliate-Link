@@ -303,6 +303,25 @@ Invalid credentials, inactive (`PENDING`/`SUSPENDED`) accounts and legacy accoun
 without a password are rejected with `401 Unauthorized` using the same
 `ApiResponse` error format as the other endpoints.
 
+### Protected endpoints and JWT filter
+
+Every endpoint other than registration and login requires an access token:
+
+```http
+GET /api/publishers
+Authorization: Bearer <access-token>
+```
+
+`JwtAuthenticationFilter` runs once per request, validates the token signature and
+expiration, loads the current account from the database and fills the
+`SecurityContextHolder`. Because the account is reloaded on every request, a
+suspended account cannot keep using a token that was issued before the suspension.
+Refresh tokens are rejected by the filter and cannot be used as access tokens.
+
+Sessions are stateless; HTTP Basic, form login and logout are disabled. Missing,
+invalid or expired tokens receive `401 Unauthorized` from
+`JwtAuthenticationEntryPoint`, using the usual `ApiResponse` format.
+
 ### References
 
 - Spring Security reference: <https://docs.spring.io/spring-security/reference/>
