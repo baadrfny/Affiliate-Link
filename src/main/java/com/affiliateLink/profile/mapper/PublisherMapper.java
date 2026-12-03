@@ -13,6 +13,8 @@ import java.util.List;
 public interface PublisherMapper {
 
     @Mapping(target = "statu", ignore = true)
+    @Mapping(target = "password", ignore = true)
+    @Mapping(target = "role", ignore = true)
     Publisher toEntity(PublisherRequest request);
 
     PublisherResponse toResponse(Publisher publisher);
