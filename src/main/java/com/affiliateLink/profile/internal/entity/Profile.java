@@ -2,8 +2,10 @@ package com.affiliateLink.profile.internal.entity;
 
 import com.affiliateLink.profile.internal.entity.enumStatus.status;
 import jakarta.persistence.*;
-
+import com.affiliateLink.profile.internal.entity.enums.Role;
 import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 
 @Entity
 @Table(name =  "profile_profiles")
@@ -26,9 +28,16 @@ public abstract class Profile {
     @Column(name = "created_at" , nullable = false , updatable = false)
     private LocalDateTime createdAt;
 
-    protected Profile(){
+    @JsonIgnore
+    @Column(name = "password" , nullable = false, length = 255 )
+    private String password;
 
-    }
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", length = 20)
+    private Role role;
+
+
+    protected Profile(){}
 
     @PrePersist
     protected void onCreate() {
@@ -63,4 +72,25 @@ public abstract class Profile {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+
+
+    public String getPassword() {
+        return password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public Role getRole() {
+        return role;
+    }
+
+    public void setRole(Role role) {
+        this.role = role;
+    }
+
+
 }
+
+

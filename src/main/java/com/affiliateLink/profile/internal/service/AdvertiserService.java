@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import com.affiliateLink.profile.internal.entity.enums.Role;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Service
 @Transactional(readOnly = true)
@@ -24,13 +26,16 @@ public class AdvertiserService {
     private final AdvertiserRepository advertiserRepository;
     private final ProfileRepository profileRepository;
     private final AdvertiserMapper advertiserMapper;
+    private final PasswordEncoder passwordEncoder;
 
     public AdvertiserService(AdvertiserRepository advertiserRepository,
                              ProfileRepository profileRepository,
-                             AdvertiserMapper advertiserMapper) {
+                             AdvertiserMapper advertiserMapper,
+                            PasswordEncoder passwordEncoder) {
         this.advertiserRepository = advertiserRepository;
         this.profileRepository = profileRepository;
         this.advertiserMapper = advertiserMapper;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -40,11 +45,19 @@ public class AdvertiserService {
             throw new EmailAlreadyExistsException("Email already exists");
         }
 
-        Advertiser saved = advertiserRepository.save(advertiserMapper.toEntity(request));
+        Advertiser advertiser = advertiserMapper.toEntity(request);
+
+        advertiser.setPassword(passwordEncoder.encode(request.password()));
+
+        advertiser.setRole(Role.ADVERTISER);
+
+        Advertiser saved = advertiserRepository.save(advertiser);
+
         log.info("Advertiser created: id={}", saved.getId());
 
         return advertiserMapper.toResponse(saved);
     }
+
 
     public AdvertiserResponse getAdvertiserById(Long id) {
         log.debug("Reading advertiser {}", id);
