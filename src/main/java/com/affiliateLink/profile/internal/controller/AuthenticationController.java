@@ -2,6 +2,8 @@ package com.affiliateLink.profile.internal.controller;
 
 import com.affiliateLink.profile.internal.dto.LoginRequest;
 import com.affiliateLink.profile.internal.dto.LoginResponse;
+import com.affiliateLink.profile.internal.dto.RefreshTokenRequest;
+import com.affiliateLink.profile.internal.dto.RefreshTokenResponse;
 import com.affiliateLink.profile.internal.service.AuthenticationService;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -29,5 +31,12 @@ public class AuthenticationController {
             @Valid @RequestBody LoginRequest request) {
         log.debug("POST /api/auth/login");
         return ResponseEntity.ok(authenticationService.login(request));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<RefreshTokenResponse> refresh(
+            @Valid @RequestBody RefreshTokenRequest request) {
+        log.debug("POST /api/auth/refresh");
+        return ResponseEntity.ok(authenticationService.refresh(request));
     }
 }

@@ -20,6 +20,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -41,6 +42,7 @@ class AuthenticationIT {
 
     private static final String PUBLISHERS_URL = "/api/publishers";
     private static final String LOGIN_URL = "/api/auth/login";
+    private static final String REFRESH_URL = "/api/auth/refresh";
     private static final String PASSWORD = "Password123";
 
     private Long registerPublisher(String email) throws Exception {
@@ -102,6 +104,14 @@ class AuthenticationIT {
                 .getContentAsString();
 
         return JsonPath.parse(response).read("$." + field, String.class);
+    }
+
+    private String refreshRequest(String refreshToken) {
+        return """
+                {
+                    "refreshToken": "%s"
+                }
+                """.formatted(refreshToken);
     }
 
     @Test
@@ -234,5 +244,119 @@ class AuthenticationIT {
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.message")
                         .value("Account is not active"));
+    }
+
+    @Test
+    void shouldRefreshAccessTokenAndRotateRefreshToken() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String oldAccessToken = loginAndReadToken(email, "accessToken");
+        String oldRefreshToken = loginAndReadToken(email, "refreshToken");
+
+        // When
+        String response = mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(oldRefreshToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String newAccessToken = JsonPath.parse(response)
+                .read("$.accessToken", String.class);
+        String newRefreshToken = JsonPath.parse(response)
+                .read("$.refreshToken", String.class);
+
+        // Then
+        assertThat(newAccessToken).isNotEqualTo(oldAccessToken);
+        assertThat(newRefreshToken).isNotEqualTo(oldRefreshToken);
+
+        mockMvc.perform(
+                        get(PUBLISHERS_URL)
+                                .header("Authorization", "Bearer " + newAccessToken))
+                .andExpect(status().isOk());
+
+        // The old refresh token has been rotated and cannot be reused
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(oldRefreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Refresh token has been revoked"));
+
+        // The new refresh token can be used
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(newRefreshToken)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldRejectRefreshForSuspendedAccount() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String refreshToken = loginAndReadToken(email, "refreshToken");
+
+        changeAccountStatus(profileId, status.SUSPENDED);
+
+        // When & Then
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Account is not active"));
+    }
+
+    @Test
+    void shouldRejectAccessTokenUsedAsRefreshToken() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+
+        // When & Then
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(accessToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid refresh token"));
+    }
+
+    @Test
+    void shouldRejectInvalidRefreshToken() throws Exception {
+
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest("invalid-token")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid or expired refresh token"));
     }
 }

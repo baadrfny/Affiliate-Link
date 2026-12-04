@@ -1,9 +1,13 @@
 package com.affiliateLink.profile.internal.service;
 
 import com.affiliateLink.common.AuthenticationFailedException;
+import com.affiliateLink.common.InvalidRefreshTokenException;
 import com.affiliateLink.profile.internal.dto.LoginRequest;
 import com.affiliateLink.profile.internal.dto.LoginResponse;
+import com.affiliateLink.profile.internal.dto.RefreshTokenRequest;
+import com.affiliateLink.profile.internal.dto.RefreshTokenResponse;
 import com.affiliateLink.profile.internal.entity.Profile;
+import com.affiliateLink.profile.internal.entity.RefreshToken;
 import com.affiliateLink.profile.internal.entity.enumStatus.status;
 import com.affiliateLink.profile.internal.repository.ProfileRepository;
 import org.slf4j.Logger;
@@ -24,14 +28,17 @@ public class AuthenticationService {
     private final AuthenticationManager authenticationManager;
     private final ProfileRepository profileRepository;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
     public AuthenticationService(
             AuthenticationManager authenticationManager,
             ProfileRepository profileRepository,
-            JwtService jwtService) {
+            JwtService jwtService,
+            RefreshTokenService refreshTokenService) {
         this.authenticationManager = authenticationManager;
         this.profileRepository = profileRepository;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @Transactional
@@ -55,11 +62,44 @@ public class AuthenticationService {
         String accessToken = jwtService.generateAccessToken(profile);
         String refreshToken = jwtService.generateRefreshToken(profile);
 
+        refreshTokenService.createRefreshToken(profile.getId(), refreshToken);
+
         log.info("User logged in: {}", profile.getEmail());
 
         return new LoginResponse(
                 accessToken,
                 refreshToken,
+                "Bearer",
+                jwtService.getAccessTokenExpirationSeconds()
+        );
+    }
+
+    @Transactional
+    public RefreshTokenResponse refresh(RefreshTokenRequest request) {
+
+        RefreshToken storedToken = refreshTokenService
+                .validateRefreshToken(request.refreshToken());
+
+        Profile profile = profileRepository.findById(storedToken.getProfileId())
+                .orElseThrow(() ->
+                        new InvalidRefreshTokenException("Invalid refresh token"));
+
+        if (profile.getStatu() != status.ACTIVE) {
+            throw new AuthenticationFailedException("Account is not active");
+        }
+
+        refreshTokenService.revoke(storedToken);
+
+        String newAccessToken = jwtService.generateAccessToken(profile);
+        String newRefreshToken = jwtService.generateRefreshToken(profile);
+
+        refreshTokenService.createRefreshToken(profile.getId(), newRefreshToken);
+
+        log.info("Refresh token rotated for user: {}", profile.getEmail());
+
+        return new RefreshTokenResponse(
+                newAccessToken,
+                newRefreshToken,
                 "Bearer",
                 jwtService.getAccessTokenExpirationSeconds()
         );

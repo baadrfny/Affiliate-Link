@@ -241,8 +241,8 @@ Un module Profile fonctionnel, organisé par domaine, qui permet de gérer les c
 
 ## Authentication (AS-4, AS-5, AS-6)
 
-Authentication is implemented with Spring Security and JWT access and refresh
-tokens.
+Authentication is implemented with Spring Security, JWT access tokens and
+persisted refresh tokens.
 
 ### Configuration
 
@@ -272,6 +272,7 @@ Tests use a separate dummy secret in `src/test/resources/application.properties`
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/auth/login` | Public | Authenticate and receive access + refresh tokens |
+| `POST` | `/api/auth/refresh` | Public | Rotate a valid refresh token and receive new tokens |
 | `POST` | `/api/publishers` | Public | Publisher registration |
 | `POST` | `/api/advertisers` | Public | Advertiser registration |
 | All other endpoints | - | Bearer access token | Protected |
@@ -321,6 +322,74 @@ Refresh tokens are rejected by the filter and cannot be used as access tokens.
 Sessions are stateless; HTTP Basic, form login and logout are disabled. Missing,
 invalid or expired tokens receive `401 Unauthorized` from
 `JwtAuthenticationEntryPoint`, using the usual `ApiResponse` format.
+
+### Refresh token
+
+```http
+POST /api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "<refresh-token>"
+}
+```
+
+Successful response (`200 OK`):
+
+```json
+{
+  "accessToken": "<new-jwt>",
+  "refreshToken": "<new-refresh-jwt>",
+  "tokenType": "Bearer",
+  "expiresIn": 900
+}
+```
+
+Persistence and revocation strategy:
+
+- The refresh token is a signed JWT with `type=refresh` and a unique `jti`.
+- Only a SHA-256 hash is stored in `profile_refresh_tokens`; the raw token is never
+  stored or logged.
+- The database row also stores the profile id, expiration date and a `revoked` flag.
+- Each successful refresh **rotates** the token: the old row is marked as revoked and
+  a new refresh token is persisted.
+- Expired, revoked, unknown or non-refresh JWTs are rejected with
+  `401 Unauthorized`.
+- Refresh is refused if the account is no longer `ACTIVE`.
+- Migration: `V6__create_refresh_tokens_table.sql`.
+
+### Frontend automatic token renewal workflow
+
+1. After login, keep the access token and refresh token in memory or in secure
+   storage. Never log them.
+2. Send `Authorization: Bearer <access-token>` on protected requests.
+3. When a protected request returns `401` because the access token expired, call
+   `POST /api/auth/refresh` once with the stored refresh token.
+4. Replace **both** stored tokens with the new values returned by the refresh
+   endpoint, because the old refresh token is revoked by rotation.
+5. Retry the original request once with the new access token.
+6. If refresh fails (`401`), clear both tokens and send the user back to the login
+   page.
+7. If several requests fail at the same time, share one refresh request instead of
+   sending many in parallel, to avoid using the same rotated token twice.
+
+### Manual testing with Postman
+
+Import `postman/AffiliateLink-Auth.postman_collection.json`. It contains registration,
+login, refresh and a protected request. The login and refresh requests store the two
+tokens in collection variables.
+
+New accounts are created with the `PENDING` status, so login is refused until an
+administrator activates the account. For local testing, activate it directly in
+PostgreSQL:
+
+```sql
+UPDATE profile_profiles
+SET status = 'ACTIVE'
+WHERE email = 'publisher@example.com';
+```
+
+The application must be started with `JWT_SECRET` set, as described above.
 
 ### References
 

@@ -1,10 +1,14 @@
 package com.affiliateLink.profile.internal.service;
 
 import com.affiliateLink.common.AuthenticationFailedException;
+import com.affiliateLink.common.InvalidRefreshTokenException;
 import com.affiliateLink.profile.internal.dto.LoginRequest;
 import com.affiliateLink.profile.internal.dto.LoginResponse;
+import com.affiliateLink.profile.internal.dto.RefreshTokenRequest;
+import com.affiliateLink.profile.internal.dto.RefreshTokenResponse;
 import com.affiliateLink.profile.internal.entity.Profile;
 import com.affiliateLink.profile.internal.entity.Publisher;
+import com.affiliateLink.profile.internal.entity.RefreshToken;
 import com.affiliateLink.profile.internal.entity.enumStatus.status;
 import com.affiliateLink.profile.internal.entity.enums.Role;
 import com.affiliateLink.profile.internal.repository.ProfileRepository;
@@ -17,11 +21,14 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,6 +43,9 @@ class AuthenticationServiceTest {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private RefreshTokenService refreshTokenService;
+
     @InjectMocks
     private AuthenticationService authenticationService;
 
@@ -49,6 +59,14 @@ class AuthenticationServiceTest {
         publisher.setRole(Role.PUBLISHER);
         publisher.setStatu(accountStatus);
         return publisher;
+    }
+
+    private RefreshToken storedRefreshToken() {
+        RefreshToken refreshToken = new RefreshToken();
+        refreshToken.setProfileId(1L);
+        refreshToken.setTokenHash("hashed-refresh-token");
+        refreshToken.setExpiresAt(LocalDateTime.now().plusDays(1));
+        return refreshToken;
     }
 
     @Test
@@ -76,6 +94,9 @@ class AuthenticationServiceTest {
         assertThat(response.refreshToken()).isEqualTo("refresh-token");
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(900L);
+
+        verify(refreshTokenService)
+                .createRefreshToken(profile.getId(), "refresh-token");
     }
 
     @Test
@@ -152,5 +173,95 @@ class AuthenticationServiceTest {
         assertThatThrownBy(() -> authenticationService.login(request))
                 .isInstanceOf(AuthenticationFailedException.class)
                 .hasMessage("Invalid email or password");
+    }
+
+    @Test
+    void shouldRotateRefreshTokenAndReturnNewTokens() {
+
+        // Given
+        RefreshToken storedToken = storedRefreshToken();
+        Profile profile = profile(status.ACTIVE);
+
+        when(refreshTokenService.validateRefreshToken("old-refresh-token"))
+                .thenReturn(storedToken);
+        when(profileRepository.findById(1L))
+                .thenReturn(Optional.of(profile));
+        when(jwtService.generateAccessToken(profile))
+                .thenReturn("new-access-token");
+        when(jwtService.generateRefreshToken(profile))
+                .thenReturn("new-refresh-token");
+        when(jwtService.getAccessTokenExpirationSeconds())
+                .thenReturn(900L);
+
+        // When
+        RefreshTokenResponse response = authenticationService.refresh(
+                new RefreshTokenRequest("old-refresh-token")
+        );
+
+        // Then
+        assertThat(response.accessToken()).isEqualTo("new-access-token");
+        assertThat(response.refreshToken()).isEqualTo("new-refresh-token");
+        assertThat(response.tokenType()).isEqualTo("Bearer");
+        assertThat(response.expiresIn()).isEqualTo(900L);
+
+        verify(refreshTokenService).revoke(storedToken);
+        verify(refreshTokenService)
+                .createRefreshToken(profile.getId(), "new-refresh-token");
+    }
+
+    @Test
+    void shouldRejectRefreshForInactiveAccount() {
+
+        // Given
+        RefreshToken storedToken = storedRefreshToken();
+        Profile profile = profile(status.SUSPENDED);
+
+        when(refreshTokenService.validateRefreshToken("old-refresh-token"))
+                .thenReturn(storedToken);
+        when(profileRepository.findById(1L))
+                .thenReturn(Optional.of(profile));
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.refresh(
+                        new RefreshTokenRequest("old-refresh-token")))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Account is not active");
+
+        verify(refreshTokenService, never()).revoke(any());
+    }
+
+    @Test
+    void shouldRejectRefreshWhenProfileNoLongerExists() {
+
+        // Given
+        when(refreshTokenService.validateRefreshToken("old-refresh-token"))
+                .thenReturn(storedRefreshToken());
+        when(profileRepository.findById(1L))
+                .thenReturn(Optional.empty());
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.refresh(
+                        new RefreshTokenRequest("old-refresh-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class)
+                .hasMessage("Invalid refresh token");
+    }
+
+    @Test
+    void shouldRejectInvalidRefreshToken() {
+
+        // Given
+        when(refreshTokenService.validateRefreshToken("invalid-token"))
+                .thenThrow(new InvalidRefreshTokenException(
+                        "Invalid refresh token"
+                ));
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.refresh(
+                        new RefreshTokenRequest("invalid-token")))
+                .isInstanceOf(InvalidRefreshTokenException.class)
+                .hasMessage("Invalid refresh token");
     }
 }
