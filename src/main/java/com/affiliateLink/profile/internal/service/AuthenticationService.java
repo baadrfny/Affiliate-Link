@@ -105,6 +105,25 @@ public class AuthenticationService {
         );
     }
 
+    @Transactional
+    public void logout(RefreshTokenRequest request, String authenticatedEmail) {
+
+        Profile profile = profileRepository.findByEmail(authenticatedEmail)
+                .orElseThrow(() ->
+                        new AuthenticationFailedException("Authenticated user not found"));
+
+        RefreshToken storedToken = refreshTokenService
+                .validateRefreshToken(request.refreshToken());
+
+        if (!storedToken.getProfileId().equals(profile.getId())) {
+            throw new InvalidRefreshTokenException("Invalid refresh token");
+        }
+
+        refreshTokenService.revoke(storedToken);
+
+        log.info("User logged out: {}", profile.getEmail());
+    }
+
     private void authenticate(LoginRequest request) {
         try {
             authenticationManager.authenticate(
