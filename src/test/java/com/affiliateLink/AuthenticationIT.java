@@ -1,8 +1,11 @@
 package com.affiliateLink;
 
 import com.affiliateLink.profile.internal.entity.Profile;
+import com.affiliateLink.profile.internal.entity.RefreshToken;
 import com.affiliateLink.profile.internal.entity.enumStatus.status;
 import com.affiliateLink.profile.internal.repository.ProfileRepository;
+import com.affiliateLink.profile.internal.repository.RefreshTokenRepository;
+import com.affiliateLink.profile.internal.service.RefreshTokenService;
 import com.jayway.jsonpath.JsonPath;
 
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,9 +44,16 @@ class AuthenticationIT {
     @Autowired
     private ProfileRepository profileRepository;
 
+    @Autowired
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
+
     private static final String PUBLISHERS_URL = "/api/publishers";
     private static final String LOGIN_URL = "/api/auth/login";
     private static final String REFRESH_URL = "/api/auth/refresh";
+    private static final String LOGOUT_URL = "/api/auth/logout";
     private static final String PASSWORD = "Password123";
 
     private Long registerPublisher(String email) throws Exception {
@@ -112,6 +123,12 @@ class AuthenticationIT {
                     "refreshToken": "%s"
                 }
                 """.formatted(refreshToken);
+    }
+
+    private RefreshToken storedRefreshToken(String rawToken) {
+        return refreshTokenRepository
+                .findByTokenHash(refreshTokenService.hashToken(rawToken))
+                .orElseThrow();
     }
 
     @Test
@@ -358,5 +375,195 @@ class AuthenticationIT {
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.message")
                         .value("Invalid or expired refresh token"));
+    }
+
+    @Test
+    void shouldLogoutAndRevokeRefreshToken() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+        String refreshToken = loginAndReadToken(email, "refreshToken");
+
+        // When
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isNoContent());
+
+        // Then
+        assertThat(storedRefreshToken(refreshToken).isRevoked()).isTrue();
+
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Refresh token has been revoked"));
+    }
+
+    @Test
+    void shouldRejectUnauthenticatedLogout() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String refreshToken = loginAndReadToken(email, "refreshToken");
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Authentication required"));
+
+        assertThat(storedRefreshToken(refreshToken).isRevoked()).isFalse();
+    }
+
+    @Test
+    void shouldRejectInvalidRefreshTokenOnLogout() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest("invalid-token")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid or expired refresh token"));
+    }
+
+    @Test
+    void shouldRejectAccessTokenAsLogoutRefreshToken() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(accessToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid refresh token"));
+    }
+
+    @Test
+    void shouldRejectAlreadyRevokedRefreshTokenOnLogout() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+        String refreshToken = loginAndReadToken(email, "refreshToken");
+
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isNoContent());
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Refresh token has been revoked"));
+    }
+
+    @Test
+    void shouldRejectExpiredRefreshTokenOnLogout() throws Exception {
+
+        // Given
+        String email = UUID.randomUUID() + "@example.com";
+        Long profileId = registerPublisher(email);
+        changeAccountStatus(profileId, status.ACTIVE);
+
+        String accessToken = loginAndReadToken(email, "accessToken");
+        String refreshToken = loginAndReadToken(email, "refreshToken");
+
+        RefreshToken storedToken = storedRefreshToken(refreshToken);
+        storedToken.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        refreshTokenRepository.save(storedToken);
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + accessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(refreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Refresh token has expired"));
+    }
+
+    @Test
+    void shouldNotRevokeAnotherProfilesRefreshToken() throws Exception {
+
+        // Given
+        String ownerEmail = UUID.randomUUID() + "@example.com";
+        Long ownerId = registerPublisher(ownerEmail);
+        changeAccountStatus(ownerId, status.ACTIVE);
+        String ownerAccessToken = loginAndReadToken(ownerEmail, "accessToken");
+
+        String otherEmail = UUID.randomUUID() + "@example.com";
+        Long otherId = registerPublisher(otherEmail);
+        changeAccountStatus(otherId, status.ACTIVE);
+        String otherRefreshToken = loginAndReadToken(otherEmail, "refreshToken");
+
+        // When & Then
+        mockMvc.perform(
+                        post(LOGOUT_URL)
+                                .header("Authorization", "Bearer " + ownerAccessToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(otherRefreshToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message")
+                        .value("Invalid refresh token"));
+
+        assertThat(storedRefreshToken(otherRefreshToken).isRevoked()).isFalse();
+
+        mockMvc.perform(
+                        post(REFRESH_URL)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(refreshRequest(otherRefreshToken)))
+                .andExpect(status().isOk());
     }
 }

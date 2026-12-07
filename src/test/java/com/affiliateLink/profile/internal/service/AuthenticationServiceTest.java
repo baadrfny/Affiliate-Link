@@ -27,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -263,5 +264,96 @@ class AuthenticationServiceTest {
                         new RefreshTokenRequest("invalid-token")))
                 .isInstanceOf(InvalidRefreshTokenException.class)
                 .hasMessage("Invalid refresh token");
+    }
+
+    @Test
+    void shouldRevokeRefreshTokenOwnedByAuthenticatedUser() {
+
+        // Given
+        Profile profile = mock(Profile.class);
+        when(profile.getId()).thenReturn(1L);
+
+        RefreshToken storedToken = storedRefreshToken();
+
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+        when(refreshTokenService.validateRefreshToken("refresh-token"))
+                .thenReturn(storedToken);
+
+        // When
+        authenticationService.logout(
+                new RefreshTokenRequest("refresh-token"),
+                "user@example.com"
+        );
+
+        // Then
+        verify(refreshTokenService).revoke(storedToken);
+    }
+
+    @Test
+    void shouldRejectLogoutForRefreshTokenOwnedByAnotherProfile() {
+
+        // Given
+        Profile profile = mock(Profile.class);
+        when(profile.getId()).thenReturn(2L);
+
+        RefreshToken storedToken = storedRefreshToken();
+
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+        when(refreshTokenService.validateRefreshToken("refresh-token"))
+                .thenReturn(storedToken);
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.logout(
+                        new RefreshTokenRequest("refresh-token"),
+                        "user@example.com"))
+                .isInstanceOf(InvalidRefreshTokenException.class)
+                .hasMessage("Invalid refresh token");
+
+        verify(refreshTokenService, never()).revoke(any());
+    }
+
+    @Test
+    void shouldRejectLogoutWhenAuthenticatedProfileDoesNotExist() {
+
+        // Given
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.empty());
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.logout(
+                        new RefreshTokenRequest("refresh-token"),
+                        "user@example.com"))
+                .isInstanceOf(AuthenticationFailedException.class)
+                .hasMessage("Authenticated user not found");
+
+        verify(refreshTokenService, never()).validateRefreshToken(any());
+    }
+
+    @Test
+    void shouldRejectInvalidRefreshTokenOnLogout() {
+
+        // Given
+        Profile profile = mock(Profile.class);
+
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(profile));
+        when(refreshTokenService.validateRefreshToken("invalid-token"))
+                .thenThrow(new InvalidRefreshTokenException(
+                        "Invalid refresh token"
+                ));
+
+        // When & Then
+        assertThatThrownBy(() ->
+                authenticationService.logout(
+                        new RefreshTokenRequest("invalid-token"),
+                        "user@example.com"))
+                .isInstanceOf(InvalidRefreshTokenException.class)
+                .hasMessage("Invalid refresh token");
+
+        verify(refreshTokenService, never()).revoke(any());
     }
 }

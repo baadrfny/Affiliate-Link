@@ -273,6 +273,7 @@ Tests use a separate dummy secret in `src/test/resources/application.properties`
 |---|---|---|---|
 | `POST` | `/api/auth/login` | Public | Authenticate and receive access + refresh tokens |
 | `POST` | `/api/auth/refresh` | Public | Rotate a valid refresh token and receive new tokens |
+| `POST` | `/api/auth/logout` | Bearer access token | Revoke the authenticated user's refresh token |
 | `POST` | `/api/publishers` | Public | Publisher registration |
 | `POST` | `/api/advertisers` | Public | Advertiser registration |
 | All other endpoints | - | Bearer access token | Protected |
@@ -319,7 +320,8 @@ expiration, loads the current account from the database and fills the
 suspended account cannot keep using a token that was issued before the suspension.
 Refresh tokens are rejected by the filter and cannot be used as access tokens.
 
-Sessions are stateless; HTTP Basic, form login and logout are disabled. Missing,
+Sessions are stateless; HTTP Basic, form login and the framework's built-in logout
+are disabled. Application logout is handled by `POST /api/auth/logout`. Missing,
 invalid or expired tokens receive `401 Unauthorized` from
 `JwtAuthenticationEntryPoint`, using the usual `ApiResponse` format.
 
@@ -357,6 +359,30 @@ Persistence and revocation strategy:
   `401 Unauthorized`.
 - Refresh is refused if the account is no longer `ACTIVE`.
 - Migration: `V6__create_refresh_tokens_table.sql`.
+
+### Logout
+
+```http
+POST /api/auth/logout
+Authorization: Bearer <access-token>
+Content-Type: application/json
+
+{
+  "refreshToken": "<refresh-token>"
+}
+```
+
+The endpoint requires a valid access token. The authenticated email is read from the
+security context and used to load the profile; the profile id is never taken from the
+client. The supplied refresh token is validated with the same rules as refresh
+(valid signature, `type=refresh`, known, not expired, not revoked) and must belong to
+the authenticated profile. Only then is it revoked.
+
+Successful logout returns `204 No Content`. Invalid, expired, revoked, unknown or
+non-refresh tokens, and tokens owned by another profile, return `401 Unauthorized`.
+
+Revoking a refresh token does **not** invalidate an already issued access token; the
+access token remains valid until it expires.
 
 ### Frontend automatic token renewal workflow
 
