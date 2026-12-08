@@ -32,24 +32,30 @@ public class CampaignService {
     private final OfferRepository offerRepository;
     private final CampaignMapper campaignMapper;
     private final AdvertiserChecker advertiserChecker;
+    private final AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider;
 
     public CampaignService(CampaignRepository campaignRepository,
                            OfferRepository offerRepository,
                            CampaignMapper campaignMapper,
-                           AdvertiserChecker advertiserChecker) {
+                           AdvertiserChecker advertiserChecker,
+                           AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider) {
         this.campaignRepository = campaignRepository;
         this.offerRepository = offerRepository;
         this.campaignMapper = campaignMapper;
         this.advertiserChecker = advertiserChecker;
+        this.authenticatedAdvertiserProvider = authenticatedAdvertiserProvider;
     }
 
     @Transactional
     @PreAuthorize("hasRole('ADVERTISER')")
     public CampaignResponse createCampaign(Long offerId, CreateCampaignRequest request) {
+        Long advertiserId = authenticatedAdvertiserProvider.currentAdvertiserId();
+
         Offer offer = offerRepository.findById(offerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Offer not found with id: " + offerId));
 
-        advertiserChecker.checkCanPublish(offer.getAdvertiserId());
+        authenticatedAdvertiserProvider.checkOwnership(offer.getAdvertiserId());
+        advertiserChecker.checkCanPublish(advertiserId);
 
         Campaign campaign = campaignMapper.toEntity(request);
         campaign.validateRules();          // 400 if dates / budget / payout are wrong
@@ -74,6 +80,8 @@ public class CampaignService {
     public void changeStatus(Long campaignId, CampaignStatus target) {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign not found with id: " + campaignId));
+
+        authenticatedAdvertiserProvider.checkOwnership(campaign.getOffer().getAdvertiserId());
 
         LocalDate today = LocalDate.now();
 

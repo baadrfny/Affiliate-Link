@@ -40,24 +40,30 @@ public class OfferService {
     private final TagRepository tagRepository;
     private final OfferMapper offerMapper;
     private final AdvertiserChecker advertiserChecker;
+    private final AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider;
 
     public OfferService(OfferRepository offerRepository,
                         TagRepository tagRepository,
                         OfferMapper offerMapper,
-                        AdvertiserChecker advertiserChecker) {
+                        AdvertiserChecker advertiserChecker,
+                        AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider) {
         this.offerRepository = offerRepository;
         this.tagRepository = tagRepository;
         this.offerMapper = offerMapper;
         this.advertiserChecker = advertiserChecker;
+        this.authenticatedAdvertiserProvider = authenticatedAdvertiserProvider;
     }
 
     @Transactional
     @PreAuthorize("hasRole('ADVERTISER')")
     public OfferDetailResponse createOffer(CreateOfferRequest request) {
-        log.debug("Creating an offer for advertiser {}", request.advertiserId());
-        advertiserChecker.checkCanPublish(request.advertiserId());
+        Long advertiserId = authenticatedAdvertiserProvider.currentAdvertiserId();
+        log.debug("Creating an offer for authenticated advertiser {}", advertiserId);
+
+        advertiserChecker.checkCanPublish(advertiserId);
 
         Offer offer = offerMapper.toEntity(request);
+        offer.setAdvertiserId(advertiserId);
         offer.setTags(resolveTags(request.tags()));
 
         Offer saved = offerRepository.save(offer);
@@ -69,6 +75,7 @@ public class OfferService {
     @PreAuthorize("hasRole('ADVERTISER')")
     public OfferDetailResponse updateOffer(Long id, UpdateOfferRequest request) {
         Offer offer = findOfferOrThrow(id);
+        authenticatedAdvertiserProvider.checkOwnership(offer.getAdvertiserId());
 
         offerMapper.updateEntity(request, offer);
         offer.setTags(resolveTags(request.tags()));

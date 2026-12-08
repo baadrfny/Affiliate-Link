@@ -504,3 +504,42 @@ No internal details (stack trace, roles, database state) are exposed in the resp
 - Spring Security authentication: <https://docs.spring.io/spring-security/reference/servlet/authentication/index.html>
 - JJWT documentation: <https://github.com/jwtk/jjwt>
 - JJWT signing keys: <https://github.com/jwtk/jjwt#signing-keys>
+
+## Data Ownership Authorization (US-07)
+
+Advertisers can only modify offers and campaigns they own. Ownership is derived from
+the authenticated identity, never from client-supplied ids.
+
+### Ownership model
+
+- `Offer.advertiserId` references the owning `Profile.id` (cross-module by id, no JPA relation).
+- `Campaign` belongs to an `Offer` (`offer_id`), so a campaign's owner is `campaign.offer.advertiserId`.
+- The authenticated principal name is the account **email** (JWT subject / `UserDetails.getUsername()`).
+
+### Authenticated identity
+
+`AuthenticatedAdvertiserProvider` reads the `Authentication` from
+`SecurityContextHolder`, rejects missing or anonymous authentication, and resolves the
+advertiser id from the authenticated email through the profile module's public
+`ProfileApi.findAdvertiserIdByEmail(...)`. No advertiser id is ever taken from a
+request body or URL parameter.
+
+- `OfferService.createOffer`: ignores the body `advertiserId` (`OfferMapper` ignores it) and always sets the offer's advertiser to the authenticated advertiser before saving.
+- `OfferService.updateOffer`: loads the offer and verifies `offer.advertiserId` belongs to the authenticated advertiser before any change.
+- `CampaignService.createCampaign`: resolves the offer from the path, verifies `offer.advertiserId` ownership, then creates the campaign on that offer.
+- `CampaignService.changeStatus`: verifies `campaign.offer.advertiserId` ownership before any status change or automatic campaign pause.
+
+If ownership does not match, an `AccessDeniedException` is thrown and the existing
+`GlobalExceptionHandler` returns the standard `403 Forbidden` `ApiResponse`. The
+transaction rolls back, so unauthorized attempts never persist any data.
+
+The event-driven `CampaignService.pauseActiveCampaignsOfAdvertiser` is a system
+operation triggered by an admin suspension, so it is not part of the advertiser
+ownership checks.
+
+### Ownership references
+
+- Spring Security authentication and principal: <https://docs.spring.io/spring-security/reference/servlet/authentication/index.html>
+- Spring Security authorization: <https://docs.spring.io/spring-security/reference/servlet/authorization/index.html>
+- Spring Security method security: <https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html>
+- Spring Security exception handling: <https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter>

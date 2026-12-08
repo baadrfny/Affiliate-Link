@@ -2,6 +2,7 @@ package com.affiliateLink.profile.internal.service;
 
 import com.affiliateLink.profile.api.ProfileApi;
 import com.affiliateLink.profile.api.PublisherContact;
+import com.affiliateLink.profile.internal.entity.Advertiser;
 import com.affiliateLink.profile.internal.entity.Publisher;
 import com.affiliateLink.profile.internal.entity.enumStatus.status;
 import com.affiliateLink.profile.mapper.PublisherMapper;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional(readOnly = true)
@@ -36,6 +38,12 @@ class ProfileApiService implements ProfileApi {
     public boolean advertiserExists(Long advertiserId) {
         log.debug("ProfileApi: does advertiser {} exist?", advertiserId);
         return advertiserRepository.existsById(advertiserId);
+    }
+
+    @Override
+    public Optional<Long> findAdvertiserIdByEmail(String email) {
+        log.debug("ProfileApi: resolving advertiser id from email");
+        return advertiserRepository.findByEmail(email).map(Advertiser::getId);
     }
 
     @Override
