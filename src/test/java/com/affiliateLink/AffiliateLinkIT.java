@@ -10,6 +10,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -19,6 +22,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.LocalDate;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.awaitility.Awaitility.await;
@@ -39,6 +45,8 @@ class AffiliateLinkIT {
 
     @Autowired
     private MockMvc mockMvc;
+
+    private final Map<Long, String> advertiserEmails = new HashMap<>();
 
     private static final String PUBLISHERS_URL = "/api/publishers";
     private static final String ADVERTISERS_URL = "/api/advertisers";
@@ -95,7 +103,24 @@ class AffiliateLinkIT {
 
         changeProfileStatus(advertiserId, "ACTIVE");
 
+        advertiserEmails.put(advertiserId, email);
+        authenticateAs(email);
+
         return advertiserId;
+    }
+
+    private void authenticateAs(String email) {
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        email,
+                        null,
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_ADMIN"),
+                                new SimpleGrantedAuthority("ROLE_ADVERTISER")
+                        )
+                )
+        );
     }
 
     private void changeProfileStatus(
@@ -401,6 +426,8 @@ class AffiliateLinkIT {
         assertCampaignStatus(otherCampaignId, "ACTIVE");
 
         // Verify suspended advertiser cannot publish offers
+        authenticateAs(advertiserEmails.get(advertiserId));
+
         String request = """
                 {
                     "advertiserId": %d,

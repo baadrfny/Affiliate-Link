@@ -14,7 +14,9 @@ import org.mapstruct.MappingTarget;
 public interface OfferMapper {
 
     // Tags are handled in the service (they must be lowercased and not duplicated)
+    // advertiserId is set from the authenticated advertiser, never from the request
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "advertiserId", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "campaigns", ignore = true)
     @Mapping(target = "tags", ignore = true)
