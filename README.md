@@ -543,3 +543,47 @@ ownership checks.
 - Spring Security authorization: <https://docs.spring.io/spring-security/reference/servlet/authorization/index.html>
 - Spring Security method security: <https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html>
 - Spring Security exception handling: <https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter>
+
+## Security Testing (TASK 03 / AS-10)
+
+The security suite is consolidated in two files that complement the focused tests
+already present for each feature. They reuse the production security components and
+the existing test utilities instead of duplicating the whole feature test matrix.
+
+### Unit tests — `SecurityTestingTest`
+
+Fast JUnit 5 + Mockito tests (no Spring context) covering the core security
+primitives:
+
+- **Password hashing**: the configured `BCryptPasswordEncoder` hashes the clear password, uses a random salt (two hashes of the same password differ) and verifies/denies passwords.
+- **JWT generation and validation**: an access token carries the email subject, token type and role claim, and is valid for the matching `UserDetails`.
+- **Invalid tokens**: a tampered signature is rejected (`isTokenValid` returns false and parsing throws `JwtException`).
+- **Expired tokens**: a token generated with a negative lifetime is rejected (`ExpiredJwtException`).
+- **Inactive accounts**: `CustomUserDetailsService` marks a `SUSPENDED` account as disabled while preserving its role authority.
+- **Essential authentication**: `JwtAuthenticationFilter` authenticates a request carrying a valid access token and exposes the expected role authority in the `SecurityContext`.
+
+### Integration tests — `SecurityTestingIT`
+
+`@SpringBootTest` + `MockMvc` + Testcontainers (PostgreSQL) tests over the real HTTP
+security filter chain:
+
+- **Registration**: a new account is persisted with a BCrypt-hashed password (never the clear value) and the `PUBLISHER` role in `PENDING` status.
+- **Login → refresh → logout**: login issues tokens, refresh rotates the refresh token, revoking the previous one, and logout revokes the current refresh token (subsequent refresh returns `401`).
+- **HTTP 401**: missing tokens yield `401 Authentication required`; invalid tokens yield `401 Invalid or expired token`.
+- **Role-based authorization**: a publisher is denied an advertiser-only endpoint and an advertiser is denied an admin-only endpoint (`403 Access denied`), while an admin succeeds.
+- **Data ownership**: another advertiser cannot update an offer they do not own (`403`) and the offer stays unchanged.
+
+Broader coverage of these areas remains in the existing `AuthenticationIT`,
+`RoleBasedAuthorizationIT`, `DataOwnershipIT`, `JwtServiceTest`,
+`CustomUserDetailsServiceTest`, `JwtAuthenticationFilterTest` and
+`PasswordEncoderTest`. The Spring Modulith architecture is still verified by
+`ModularityTest`/`ModularityTests`, and the JaCoCo 60% line gate remains enabled.
+
+### Security testing references
+
+- Spring Security testing: <https://docs.spring.io/spring-security/reference/servlet/test/index.html>
+- Spring Security `MockMvc` setup: <https://docs.spring.io/spring-security/reference/servlet/test/mockmvc/setup.html>
+- Spring Security testing authentication: <https://docs.spring.io/spring-security/reference/servlet/test/mockmvc/authentication.html>
+- JUnit 5 user guide: <https://junit.org/junit5/docs/current/user-guide/>
+- Mockito: <https://site.mockito.org/>
+- Testcontainers for Java: <https://java.testcontainers.org/>
