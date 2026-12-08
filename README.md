@@ -140,7 +140,7 @@ Exemples de tables :
 | `POST` | `/api/advertisers` | Créer un advertiser | `201`, `400`, `409` |
 | `GET` | `/api/advertisers` | Lister les advertisers | `200` |
 | `GET` | `/api/advertisers/{id}` | Consulter un advertiser | `200`, `404` |
-| `PATCH` | `/api/admin/profiles/{id}/status` | Modifier le statut d'un profil | `204`, `404`, `409` |
+| `PATCH` | `/api/profiles/{id}/status` | Modifier le statut d'un profil (ADMIN) | `200`, `401`, `403`, `404`, `409` |
 
 ## Architecture du code
 
@@ -416,6 +416,87 @@ WHERE email = 'publisher@example.com';
 ```
 
 The application must be started with `JWT_SECRET` set, as described above.
+
+## Role-Based Authorization (US-06)
+
+Authorization uses the three roles already carried by `Profile.role`: `ADMIN`,
+`ADVERTISER` and `PUBLISHER`.
+
+### Authority convention
+
+`CustomUserDetailsService` maps a profile role with
+`User.builder().roles(profile.getRole().name())`, so every role is exposed as a
+Spring Security authority with the `ROLE_` prefix:
+
+| Role | Authority |
+|---|---|
+| `ADMIN` | `ROLE_ADMIN` |
+| `ADVERTISER` | `ROLE_ADVERTISER` |
+| `PUBLISHER` | `ROLE_PUBLISHER` |
+
+URL rules use `hasRole("ADMIN")` / `hasRole("ADVERTISER")`, which expect the same
+`ROLE_` prefix. Method rules use `hasRole('ADMIN')` / `hasRole('ADVERTISER')`.
+There is no mixed `ROLE_ADMIN` versus `ADMIN` convention.
+
+The `JwtAuthenticationFilter` keeps loading the account from the database on every
+request, so the authorities always reflect the current role and account status.
+
+### Endpoint rules
+
+| Access | Endpoints |
+|---|---|
+| Public | `POST /api/publishers`, `POST /api/advertisers`, `POST /api/auth/login`, `POST /api/auth/refresh` |
+| `ADMIN` only | `PATCH /api/profiles/{id}/status` (validate, suspend or reactivate an account) |
+| `ADVERTISER` only | `POST /api/offres`, `PUT /api/offres/{id}`, `POST /api/offres/{offerId}/campaigns`, `PATCH /api/campaigns/{id}/status` |
+| Any authenticated user | `GET /api/offres`, `GET /api/offres/{id}`, `GET /api/campaigns`, `GET /api/publishers`, `GET /api/publishers/{id}`, `GET /api/advertisers`, `GET /api/advertisers/{id}`, `POST /api/auth/logout` |
+
+Only an `ADMIN` can suspend an account. An `ADVERTISER` or a `PUBLISHER` calling the
+profile status endpoint receives `403 Forbidden` and the account status is not changed.
+
+### Method-level security
+
+`@EnableMethodSecurity` is enabled on `SecurityConfig`. Sensitive service operations
+are also protected directly, so a caller that bypasses the controller still has to
+satisfy the same rules:
+
+- `ProfileService.changeStatus` – `@PreAuthorize("hasRole('ADMIN')")`
+- `OfferService.createOffer` and `OfferService.updateOffer` – `@PreAuthorize("hasRole('ADVERTISER')")`
+- `CampaignService.createCampaign` and `CampaignService.changeStatus` – `@PreAuthorize("hasRole('ADVERTISER')")`
+
+The event-driven `CampaignService.pauseActiveCampaignsOfAdvertiser` is intentionally
+not annotated: it is called internally by `ProfileSuspendedListener` after an admin
+suspension and has no authenticated caller.
+
+### Authorization error responses
+
+Two complementary handlers produce the same `ApiResponse` format as the rest of the API:
+
+- `JwtAuthenticationEntryPoint` returns `401 Unauthorized` when no valid authentication
+  is present (missing, invalid or expired token, or inactive account).
+- `JwtAccessDeniedHandler` returns `403 Forbidden` when an authenticated user lacks the
+  required role.
+- `GlobalExceptionHandler` also maps `AccessDeniedException` thrown by method-level
+  security to `403 Forbidden`.
+
+Example `403 Forbidden` response:
+
+```json
+{
+  "timestamp": "2026-01-01T10:00:00",
+  "status": 403,
+  "error": "Forbidden",
+  "message": "Access denied",
+  "path": "/api/profiles/1/status"
+}
+```
+
+No internal details (stack trace, roles, database state) are exposed in the response.
+
+### Authorization references
+
+- Spring Security authorization: <https://docs.spring.io/spring-security/reference/servlet/authorization/index.html>
+- Spring Security method security: <https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html>
+- Spring Security architecture and exception handling: <https://docs.spring.io/spring-security/reference/servlet/architecture.html#servlet-exceptiontranslationfilter>
 
 ### References
 

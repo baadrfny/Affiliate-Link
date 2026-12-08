@@ -13,6 +13,7 @@ import com.affiliateLink.offer.repository.OfferRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -43,6 +44,7 @@ public class CampaignService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('ADVERTISER')")
     public CampaignResponse createCampaign(Long offerId, CreateCampaignRequest request) {
         Offer offer = offerRepository.findById(offerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Offer not found with id: " + offerId));
@@ -68,6 +70,7 @@ public class CampaignService {
      * stays active (the whole transaction is rolled back).
      */
     @Transactional
+    @PreAuthorize("hasRole('ADVERTISER')")
     public void changeStatus(Long campaignId, CampaignStatus target) {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign not found with id: " + campaignId));

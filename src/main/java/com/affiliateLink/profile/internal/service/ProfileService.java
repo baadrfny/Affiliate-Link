@@ -11,6 +11,7 @@ import com.affiliateLink.profile.internal.repository.ProfileRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,7 @@ public class ProfileService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('ADMIN')")
     public ProfileStatusResponse changeStatus(Long id, status newStatus) {
         Profile profile = profileRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Profile not found"));
