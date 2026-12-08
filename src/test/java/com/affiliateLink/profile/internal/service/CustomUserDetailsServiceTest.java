@@ -29,10 +29,14 @@ class CustomUserDetailsServiceTest {
     private CustomUserDetailsService customUserDetailsService;
 
     private Profile profile(String password, status accountStatus) {
+        return profile(password, accountStatus, Role.PUBLISHER);
+    }
+
+    private Profile profile(String password, status accountStatus, Role role) {
         Publisher publisher = new Publisher();
         publisher.setEmail("user@example.com");
         publisher.setPassword(password);
-        publisher.setRole(Role.PUBLISHER);
+        publisher.setRole(role);
         publisher.setStatu(accountStatus);
         return publisher;
     }
@@ -52,6 +56,60 @@ class CustomUserDetailsServiceTest {
         assertThat(userDetails.getUsername()).isEqualTo("user@example.com");
         assertThat(userDetails.getPassword()).isEqualTo("encoded-password");
         assertThat(userDetails.isEnabled()).isTrue();
+        assertThat(userDetails.getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_PUBLISHER");
+    }
+
+    @Test
+    void shouldMapAdminRoleToRoleAdminAuthority() {
+
+        // Given
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(
+                        profile("encoded-password", status.ACTIVE, Role.ADMIN)));
+
+        // When
+        UserDetails userDetails =
+                customUserDetailsService.loadUserByUsername("user@example.com");
+
+        // Then
+        assertThat(userDetails.getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_ADMIN");
+    }
+
+    @Test
+    void shouldMapAdvertiserRoleToRoleAdvertiserAuthority() {
+
+        // Given
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(
+                        profile("encoded-password", status.ACTIVE, Role.ADVERTISER)));
+
+        // When
+        UserDetails userDetails =
+                customUserDetailsService.loadUserByUsername("user@example.com");
+
+        // Then
+        assertThat(userDetails.getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_ADVERTISER");
+    }
+
+    @Test
+    void shouldMapPublisherRoleToRolePublisherAuthority() {
+
+        // Given
+        when(profileRepository.findByEmail("user@example.com"))
+                .thenReturn(Optional.of(
+                        profile("encoded-password", status.ACTIVE, Role.PUBLISHER)));
+
+        // When
+        UserDetails userDetails =
+                customUserDetailsService.loadUserByUsername("user@example.com");
+
+        // Then
         assertThat(userDetails.getAuthorities())
                 .extracting("authority")
                 .containsExactly("ROLE_PUBLISHER");
