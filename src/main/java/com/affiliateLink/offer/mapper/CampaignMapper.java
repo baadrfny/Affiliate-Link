@@ -13,7 +13,7 @@ import java.util.List;
 public interface CampaignMapper {
 
     @Mapping(target = "id", ignore = true)
-    @Mapping(target = "status", ignore = true)   // always DRAFT at creation
+    @Mapping(target = "status", ignore = true)
     @Mapping(target = "offer", ignore = true)
     Campaign toEntity(CreateCampaignRequest request);
 
@@ -23,5 +23,7 @@ public interface CampaignMapper {
 
     @Mapping(target = "offerId", source = "offer.id")
     @Mapping(target = "advertiserId", source = "offer.advertiserId")
+    @Mapping(target = "landingUrl", source = "offer.landingUrl")
     CampaignInfo toInfo(Campaign campaign);
+
 }
