@@ -62,6 +62,7 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/api/auth/refresh"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/r/**").permitAll()
                         .requestMatchers(HttpMethod.PATCH,
                                 "/api/profiles/*/status"
                         ).hasRole("ADMIN")
