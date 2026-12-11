@@ -1,4 +1,5 @@
 package com.affiliateLink.affiliate.entity;
 
-public class ConversionType {
+public enum ConversionType {
+    SIGNUP, SALE
 }

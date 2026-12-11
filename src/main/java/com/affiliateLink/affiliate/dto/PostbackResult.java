@@ -1,4 +1,4 @@
 package com.affiliateLink.affiliate.dto;
 
-public class PostbackResult {
+public record PostbackResult(PostbackResponse response, boolean created) {
 }
