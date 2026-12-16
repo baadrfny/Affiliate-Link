@@ -1,4 +1,7 @@
 package com.affiliateLink.affiliate.entity;
 
-public class CommissionStatus {
+public enum CommissionStatus {
+    EN_ATTENTE,
+    VALIDEE,
+    REFUSEE
 }

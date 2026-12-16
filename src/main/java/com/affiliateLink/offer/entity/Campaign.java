@@ -17,7 +17,6 @@ import static com.affiliateLink.offer.entity.enumeration.CampaignStatus.*;
 @Table(name = "offer_campaigns")
 public class Campaign {
 
-    // Current status -> statuses we are allowed to move to
     private static final Map<CampaignStatus, Set<CampaignStatus>> ALLOWED_TRANSITIONS = Map.of(
             DRAFT, Set.of(ACTIVE),
             ACTIVE, Set.of(PAUSED, ENDED),
@@ -42,6 +41,14 @@ public class Campaign {
 
     @Column(name = "budget", nullable = false, precision = 15, scale = 2)
     private BigDecimal budget;
+
+
+    @Column(name = "reserved_budget", nullable = false, precision = 15, scale = 2)
+    private BigDecimal reservedBudget = BigDecimal.ZERO;
+
+    @Column(name = "spent_budget", nullable = false, precision = 15, scale = 2)
+    private BigDecimal spentBudget = BigDecimal.ZERO;
+
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payout_model", nullable = false, length = 20)
@@ -111,6 +118,14 @@ public class Campaign {
 
     public BigDecimal getBudget() { return budget; }
     public void setBudget(BigDecimal budget) { this.budget = budget; }
+
+    public BigDecimal getReservedBudget() {
+        return reservedBudget;
+    }
+
+    public BigDecimal getSpentBudget() {
+        return spentBudget;
+    }
 
     public PayoutModel getPayoutModel() { return payoutModel; }
     public void setPayoutModel(PayoutModel payoutModel) { this.payoutModel = payoutModel; }

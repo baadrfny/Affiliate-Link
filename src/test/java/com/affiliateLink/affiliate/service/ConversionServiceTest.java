@@ -9,6 +9,7 @@ import com.affiliateLink.affiliate.entity.ConversionType;
 import com.affiliateLink.affiliate.entity.Participation;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
+import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.affiliate.repository.ConversionRepository;
 import com.affiliateLink.affiliate.repository.ParticipationRepository;
 import com.affiliateLink.common.ConflictException;
@@ -58,8 +59,10 @@ class ConversionServiceTest {
     @Mock ClickRepository clickRepository;
     @Mock AffiliateLinkRepository affiliateLinkRepository;
     @Mock ParticipationRepository participationRepository;
+    @Mock CommissionRepository commissionRepository;
     @Mock ProfileApi profileApi;
     @Mock OfferApi offerApi;
+    @Mock BudgetService budgetService;
     @Mock PlatformTransactionManager transactionManager;
 
     private ConversionService service;
@@ -69,7 +72,8 @@ class ConversionServiceTest {
     void setUp() {
         service = new ConversionService(conversionRepository, clickRepository,
                 affiliateLinkRepository, participationRepository,
-                profileApi, offerApi, transactionManager);
+                commissionRepository, profileApi, offerApi, budgetService,
+                transactionManager);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(EMAIL, null,

@@ -1,11 +1,11 @@
 package com.affiliateLink.offer;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
-/**
- * Public API of the offer module (will be used by the future affiliate module).
- */
 public interface OfferApi {
 
     Optional<CampaignInfo> getCampaign(Long campaignId);
+
+    void initializeAffiliateBudget(Long campaignId, BigDecimal totalBudget);
 }

@@ -17,7 +17,6 @@ public class Offer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // Simple id: NO JPA relation to the profile module
     @Column(name = "advertiser_id", nullable = false)
     private Long advertiserId;
 
