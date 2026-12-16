@@ -2,6 +2,8 @@ package com.affiliateLink.offer.repository;
 
 import com.affiliateLink.offer.entity.Campaign;
 import com.affiliateLink.offer.entity.enumeration.CampaignStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -33,4 +35,8 @@ public interface CampaignRepository extends JpaRepository<Campaign, Long> {
             + "where c.id = :campaignId and c.reservedBudget = 0")
     int initializeReservedBudget(@Param("campaignId") Long campaignId,
                                  @Param("totalBudget") BigDecimal totalBudget);
+
+    @Query(value = "select c from Campaign c join fetch c.offer o where o.advertiserId = :advertiserId",
+            countQuery = "select count(c) from Campaign c join c.offer o where o.advertiserId = :advertiserId")
+    Page<Campaign> findPageByAdvertiserId(@Param("advertiserId") Long advertiserId, Pageable pageable);
 }

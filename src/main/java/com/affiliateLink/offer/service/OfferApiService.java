@@ -6,6 +6,8 @@ import com.affiliateLink.offer.mapper.CampaignMapper;
 import com.affiliateLink.offer.repository.CampaignRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,5 +41,11 @@ class OfferApiService implements OfferApi {
         if (updated > 0) {
             log.info("Affiliate budget initialized for campaign {}: {}", campaignId, totalBudget);
         }
+    }
+
+    @Override
+    public Page<CampaignInfo> findCampaignsByAdvertiser(Long advertiserId, Pageable pageable) {
+        return campaignRepository.findPageByAdvertiserId(advertiserId, pageable)
+                .map(campaignMapper::toInfo);
     }
 }
