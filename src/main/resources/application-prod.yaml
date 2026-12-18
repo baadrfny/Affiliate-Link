@@ -1,0 +1,24 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    show-sql: false
+
+affiliate:
+  attribution:
+    window-days: ${AFFILIATE_ATTRIBUTION_WINDOW_DAYS:30}
+  click:
+    minimum-delay-seconds: ${AFFILIATE_CLICK_MINIMUM_DELAY_SECONDS:600}
+  postback:
+    max-per-minute: ${AFFILIATE_POSTBACK_MAX_PER_MINUTE:5}
+
+app:
+  click:
+    ip-salt: ${APP_CLICK_IP_SALT}
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:900000}
+  refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}

@@ -1,5 +1,6 @@
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.dto.PostbackRequest;
 import com.affiliateLink.affiliate.dto.PostbackResult;
 import com.affiliateLink.affiliate.entity.AffiliateLink;
@@ -70,10 +71,16 @@ class ConversionServiceTest {
 
     @BeforeEach
     void setUp() {
+        AffiliateProperties affiliateProperties = new AffiliateProperties(
+                new AffiliateProperties.Attribution(30),
+                new AffiliateProperties.Click(600),
+                new AffiliateProperties.Postback(5)
+        );
+
         service = new ConversionService(conversionRepository, clickRepository,
                 affiliateLinkRepository, participationRepository,
                 commissionRepository, profileApi, offerApi, budgetService,
-                transactionManager);
+                affiliateProperties, transactionManager);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(EMAIL, null,
@@ -128,7 +135,7 @@ class ConversionServiceTest {
 
         assertThat(result.created()).isFalse();
         verify(conversionRepository, never()).saveAndFlush(any());
-        verify(clickRepository, never()).findById(any());   // idempotency checked first
+        verify(clickRepository, never()).findById(any());
     }
 
     @Test

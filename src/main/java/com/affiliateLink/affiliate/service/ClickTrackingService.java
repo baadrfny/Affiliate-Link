@@ -1,5 +1,6 @@
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.entity.AffiliateLink;
 import com.affiliateLink.affiliate.entity.Click;
 import com.affiliateLink.affiliate.entity.Commission;
@@ -26,7 +27,6 @@ public class ClickTrackingService {
 
     private static final Logger log = LoggerFactory.getLogger(ClickTrackingService.class);
 
-    private static final int BILLABLE_WINDOW_MINUTES = 10;
     private static final String ACTIVE = "ACTIVE";
     private static final String CPC = "CPC";
 
@@ -37,6 +37,7 @@ public class ClickTrackingService {
     private final OfferApi offerApi;
     private final CommissionRepository commissionRepository;
     private final BudgetService budgetService;
+    private final AffiliateProperties affiliateProperties;
 
     public ClickTrackingService(AffiliateLinkRepository affiliateLinkRepository,
                                 ParticipationRepository participationRepository,
@@ -44,7 +45,8 @@ public class ClickTrackingService {
                                 IpHashService ipHashService,
                                 OfferApi offerApi,
                                 CommissionRepository commissionRepository,
-                                BudgetService budgetService) {
+                                BudgetService budgetService,
+                                AffiliateProperties affiliateProperties) {
 
         this.affiliateLinkRepository = affiliateLinkRepository;
         this.participationRepository = participationRepository;
@@ -53,10 +55,12 @@ public class ClickTrackingService {
         this.offerApi = offerApi;
         this.commissionRepository = commissionRepository;
         this.budgetService = budgetService;
+        this.affiliateProperties = affiliateProperties;
     }
 
     @Transactional
     public ClickResult trackClick(String trackingCode, String ipAddress) {
+
 
         AffiliateLink link = affiliateLinkRepository.findByTrackingCode(trackingCode)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -86,7 +90,8 @@ public class ClickTrackingService {
         }
 
         String ipHash = ipHashService.hash(ipAddress);
-        LocalDateTime since = LocalDateTime.now().minusMinutes(BILLABLE_WINDOW_MINUTES);
+        LocalDateTime since = LocalDateTime.now()
+                .minusSeconds(affiliateProperties.click().minimumDelaySeconds());
 
         boolean billable = clickRepository
                 .findFirstByAffiliateLinkIdAndIpHashAndBillableTrueAndClickedAtAfterOrderByClickedAtDesc(
@@ -107,11 +112,9 @@ public class ClickTrackingService {
         return new ClickResult(click.getId(), campaign.landingUrl());
     }
 
-    /**
-     * Same budget logic as the postback: reserve under lock, in this transaction, then create
-     * the EN_ATTENTE commission. If the remaining budget is insufficient nothing is created
-     * for the commission, but the click is kept and the visitor is still redirected (302).
-     */
+
+
+
     private void createCpcCommission(CampaignInfo campaign, Participation participation, Click click) {
         BigDecimal amount = campaign.payoutValue().setScale(2, RoundingMode.HALF_UP);
 

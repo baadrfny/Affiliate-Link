@@ -1,5 +1,6 @@
 package com.affiliateLink.affiliate.ratelimit;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.common.RateLimitExceededException;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
@@ -11,17 +12,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Token-bucket rate limiter, one bucket per advertiser.
- */
 @Component
 @RequiredArgsConstructor
 public class PostbackRateLimiter {
 
-    private final PostbackRateLimitProperties properties;
+    private final AffiliateProperties affiliateProperties;
     private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
 
-    /** Throws RateLimitExceededException (-> 429) when the advertiser is over the limit. */
     public void check(String advertiserKey) {
         Bucket bucket = buckets.computeIfAbsent(advertiserKey, key -> newBucket());
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
@@ -33,7 +30,7 @@ public class PostbackRateLimiter {
     }
 
     private Bucket newBucket() {
-        int limit = properties.requestsPerMinute();
+        int limit = affiliateProperties.postback().maxPerMinute();
         return Bucket.builder()
                 .addLimit(l -> l.capacity(limit).refillGreedy(limit, Duration.ofMinutes(1)))
                 .build();

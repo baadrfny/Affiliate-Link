@@ -1,6 +1,7 @@
 
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.dto.PostbackRequest;
 import com.affiliateLink.affiliate.dto.PostbackResponse;
 import com.affiliateLink.affiliate.dto.PostbackResult;
@@ -59,6 +60,8 @@ public class ConversionService {
 
     private final TransactionTemplate transactionTemplate;
 
+    private final AffiliateProperties affiliateProperties;
+
     public ConversionService(
             ConversionRepository conversionRepository,
             ClickRepository clickRepository,
@@ -68,6 +71,7 @@ public class ConversionService {
             ProfileApi profileApi,
             OfferApi offerApi,
             BudgetService budgetService,
+            AffiliateProperties affiliateProperties,
             PlatformTransactionManager transactionManager
     ) {
         this.conversionRepository = conversionRepository;
@@ -78,8 +82,8 @@ public class ConversionService {
         this.profileApi = profileApi;
         this.offerApi = offerApi;
         this.budgetService = budgetService;
-        this.transactionTemplate =
-                new TransactionTemplate(transactionManager);
+        this.affiliateProperties = affiliateProperties;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @PreAuthorize("hasRole('ADVERTISER')")
@@ -138,16 +142,18 @@ public class ConversionService {
         }
 
         // 5. Verify attribution window.
-        LocalDateTime attributionLimit =
-                LocalDateTime.now().minusDays(ATTRIBUTION_WINDOW_DAYS);
+        long windowDays = affiliateProperties.attribution().windowDays();
+        LocalDateTime attributionLimit = LocalDateTime.now().minusDays(windowDays);
 
         if (click.getClickedAt().isBefore(attributionLimit)) {
             throw new ConflictException(
                     "Attribution window of "
-                            + ATTRIBUTION_WINDOW_DAYS
+                            + windowDays
                             + " days exceeded"
             );
         }
+
+
 
         // 6. Only billable clicks can generate conversions.
         if (!click.isBillable()) {

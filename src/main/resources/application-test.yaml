@@ -1,0 +1,20 @@
+spring:
+  jpa:
+    show-sql: false
+
+affiliate:
+  attribution:
+    window-days: 30
+  click:
+    minimum-delay-seconds: 600
+  postback:
+    max-per-minute: 5
+
+app:
+  click:
+    ip-salt: test-ip-salt
+
+jwt:
+  secret: xDI5Fes5hc/bL8QtTxMKO1vrEdVPA/PkBuVPT6g1S/g=
+  access-token-expiration: 900000
+  refresh-token-expiration: 604800000
