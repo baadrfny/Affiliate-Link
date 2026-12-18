@@ -16,3 +16,26 @@ spring:
     web:
       pageable:
         max-page-size: 50
+
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: AffiliateLink
+    description: Modular affiliate marketing platform built with Spring Boot and Spring Modulith
+    version: 0.0.1-SNAPSHOT
+    developer: Badr Fenni
+    contact: https://badr-fny.vercel.app
