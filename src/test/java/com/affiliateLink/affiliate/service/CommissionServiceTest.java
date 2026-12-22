@@ -4,6 +4,7 @@ import com.affiliateLink.affiliate.dto.CommissionDecisionRequest;
 import com.affiliateLink.affiliate.dto.CommissionResponse;
 import com.affiliateLink.affiliate.entity.Commission;
 import com.affiliateLink.affiliate.entity.CommissionStatus;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.common.BadRequestException;
 import com.affiliateLink.common.ConflictException;
@@ -59,6 +60,9 @@ class CommissionServiceTest {
 
     @Mock
     private ProfileApi profileApi;
+
+    @Mock
+    private AffiliateMetrics affiliateMetrics;
 
     @InjectMocks
     private CommissionService commissionService;

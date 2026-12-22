@@ -8,6 +8,7 @@ import com.affiliateLink.affiliate.entity.Click;
 import com.affiliateLink.affiliate.entity.Conversion;
 import com.affiliateLink.affiliate.entity.ConversionType;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
 import com.affiliateLink.affiliate.repository.CommissionRepository;
@@ -65,6 +66,7 @@ class ConversionServiceTest {
     @Mock OfferApi offerApi;
     @Mock BudgetService budgetService;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock AffiliateMetrics affiliateMetrics;
 
     private ConversionService service;
     private Click click;
@@ -80,7 +82,7 @@ class ConversionServiceTest {
         service = new ConversionService(conversionRepository, clickRepository,
                 affiliateLinkRepository, participationRepository,
                 commissionRepository, profileApi, offerApi, budgetService,
-                affiliateProperties, transactionManager);
+                affiliateProperties, transactionManager, affiliateMetrics);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(EMAIL, null,

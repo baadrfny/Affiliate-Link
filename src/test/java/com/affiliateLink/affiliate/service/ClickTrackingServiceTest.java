@@ -1,10 +1,13 @@
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.entity.AffiliateLink;
 import com.affiliateLink.affiliate.entity.Click;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
+import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.affiliate.repository.ParticipationRepository;
 import com.affiliateLink.common.ResourceNotFoundException;
 import com.affiliateLink.offer.CampaignInfo;
@@ -26,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -57,6 +61,18 @@ class ClickTrackingServiceTest {
     @Mock
     private OfferApi offerApi;
 
+    @Mock
+    private AffiliateMetrics affiliateMetrics;
+
+    @Mock
+    private CommissionRepository commissionRepository;
+
+    @Mock
+    private BudgetService budgetService;
+
+    @Mock
+    private AffiliateProperties affiliateProperties;
+
     @InjectMocks
     private ClickTrackingService service;
 
@@ -68,6 +84,7 @@ class ClickTrackingServiceTest {
     void setUp() {
         link = mock(AffiliateLink.class);
         participation = mock(Participation.class);
+        lenient().when(affiliateProperties.click()).thenReturn(new AffiliateProperties.Click(600));
         activeCampaign = new CampaignInfo(
                 CAMPAIGN_ID, 1L, 1L, "Campaign",
                 LocalDate.now().minusDays(1), LocalDate.now().plusDays(30),
@@ -92,8 +109,6 @@ class ClickTrackingServiceTest {
                 .findFirstByAffiliateLinkIdAndIpHashAndBillableTrueAndClickedAtAfterOrderByClickedAtDesc(
                         eq(LINK_ID), eq(HASH), any(LocalDateTime.class)))
                 .thenReturn(recent);
-        when(clickRepository.save(any(Click.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
@@ -104,7 +119,7 @@ class ClickTrackingServiceTest {
         ClickTrackingService.ClickResult result = service.trackClick(CODE, IP);
 
         ArgumentCaptor<Click> captor = ArgumentCaptor.forClass(Click.class);
-        verify(clickRepository).save(captor.capture());
+        verify(clickRepository).saveAndFlush(captor.capture());
         Click saved = captor.getValue();
         assertThat(saved.isBillable()).isTrue();
         assertThat(saved.getAffiliateLinkId()).isEqualTo(LINK_ID);
@@ -121,7 +136,7 @@ class ClickTrackingServiceTest {
         ClickTrackingService.ClickResult result = service.trackClick(CODE, IP);
 
         ArgumentCaptor<Click> captor = ArgumentCaptor.forClass(Click.class);
-        verify(clickRepository).save(captor.capture());
+        verify(clickRepository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().isBillable()).isFalse();
         assertThat(result.clickId()).isNotNull();
         assertThat(result.destinationUrl()).isEqualTo(LANDING_URL);
@@ -143,7 +158,7 @@ class ClickTrackingServiceTest {
         assertThat(sinceCaptor.getValue()).isBetween(before, after);
 
         ArgumentCaptor<Click> clickCaptor = ArgumentCaptor.forClass(Click.class);
-        verify(clickRepository).save(clickCaptor.capture());
+        verify(clickRepository).saveAndFlush(clickCaptor.capture());
         assertThat(clickCaptor.getValue().isBillable()).isTrue();
     }
 
@@ -154,7 +169,7 @@ class ClickTrackingServiceTest {
         assertThatThrownBy(() -> service.trackClick(CODE, IP))
                 .isInstanceOf(ResourceNotFoundException.class);
 
-        verify(clickRepository, never()).save(any(Click.class));
+        verify(clickRepository, never()).saveAndFlush(any(Click.class));
     }
 
     @Test
@@ -165,7 +180,7 @@ class ClickTrackingServiceTest {
         assertThatThrownBy(() -> service.trackClick(CODE, IP))
                 .isInstanceOf(ResourceNotFoundException.class);
 
-        verify(clickRepository, never()).save(any(Click.class));
+        verify(clickRepository, never()).saveAndFlush(any(Click.class));
     }
 
     @Test
@@ -180,7 +195,7 @@ class ClickTrackingServiceTest {
         assertThatThrownBy(() -> service.trackClick(CODE, IP))
                 .isInstanceOf(ResourceNotFoundException.class);
 
-        verify(clickRepository, never()).save(any(Click.class));
+        verify(clickRepository, never()).saveAndFlush(any(Click.class));
     }
 
     @Test
@@ -201,6 +216,6 @@ class ClickTrackingServiceTest {
         assertThatThrownBy(() -> service.trackClick(CODE, IP))
                 .isInstanceOf(ResourceNotFoundException.class);
 
-        verify(clickRepository, never()).save(any(Click.class));
+        verify(clickRepository, never()).saveAndFlush(any(Click.class));
     }
 }

@@ -1,5 +1,6 @@
 package com.affiliateLink.offer.controller;
 
+import com.affiliateLink.affiliate.ratelimit.PostbackRateLimiter;
 import com.affiliateLink.common.ConflictException;
 import com.affiliateLink.common.ResourceNotFoundException;
 import com.affiliateLink.offer.dto.CreateOfferRequest;
@@ -29,6 +30,9 @@ class OfferControllerTest {
 
     @MockitoBean
     private OfferService offerService;
+
+    @MockitoBean
+    private PostbackRateLimiter postbackRateLimiter;
 
     private static final String BASE_URL = "/api/offres";
 

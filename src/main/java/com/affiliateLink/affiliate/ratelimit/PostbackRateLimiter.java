@@ -1,6 +1,7 @@
 package com.affiliateLink.affiliate.ratelimit;
 
 import com.affiliateLink.affiliate.config.AffiliateProperties;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.common.RateLimitExceededException;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 public class PostbackRateLimiter {
 
     private final AffiliateProperties affiliateProperties;
+    private final AffiliateMetrics affiliateMetrics;
     private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
 
     public void check(String advertiserKey) {
@@ -24,6 +26,7 @@ public class PostbackRateLimiter {
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
 
         if (!probe.isConsumed()) {
+            affiliateMetrics.recordPostbackRateLimited();
             long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1);
             throw new RateLimitExceededException(seconds);
         }

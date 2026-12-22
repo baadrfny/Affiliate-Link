@@ -10,6 +10,9 @@ import com.affiliateLink.affiliate.entity.Commission;
 import com.affiliateLink.affiliate.entity.Conversion;
 import com.affiliateLink.affiliate.entity.ConversionType;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
+import com.affiliateLink.affiliate.metrics.PostbackOutcome;
+import com.affiliateLink.affiliate.metrics.PostbackRejectReason;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
 import com.affiliateLink.affiliate.repository.CommissionRepository;
@@ -24,6 +27,7 @@ import com.affiliateLink.profile.api.ProfileApi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.micrometer.core.instrument.Timer;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -61,6 +65,8 @@ public class ConversionService {
 
     private final AffiliateProperties affiliateProperties;
 
+    private final AffiliateMetrics affiliateMetrics;
+
     public ConversionService(
             ConversionRepository conversionRepository,
             ClickRepository clickRepository,
@@ -71,7 +77,8 @@ public class ConversionService {
             OfferApi offerApi,
             BudgetService budgetService,
             AffiliateProperties affiliateProperties,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            AffiliateMetrics affiliateMetrics
     ) {
         this.conversionRepository = conversionRepository;
         this.clickRepository = clickRepository;
@@ -83,6 +90,7 @@ public class ConversionService {
         this.budgetService = budgetService;
         this.affiliateProperties = affiliateProperties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.affiliateMetrics = affiliateMetrics;
     }
 
     @PreAuthorize("hasRole('ADVERTISER')")
@@ -90,10 +98,25 @@ public class ConversionService {
 
         Long advertiserId = currentAdvertiserId();
 
+        Timer.Sample sample = affiliateMetrics.startPostbackTimer();
+        PostbackOutcome outcome = PostbackOutcome.REJECTED;
+        PostbackRejectReason reason = PostbackRejectReason.NONE;
+
         try {
-            return transactionTemplate.execute(
+            PostbackResult result = transactionTemplate.execute(
                     status -> process(advertiserId, request)
             );
+
+            if (result != null) {
+                outcome = result.created()
+                        ? PostbackOutcome.ACCEPTED
+                        : PostbackOutcome.DUPLICATE;
+                reason = PostbackRejectReason.NONE;
+            }
+            return result;
+        } catch (ConflictException ex) {
+            reason = PostbackRejectReason.NOT_BILLABLE;
+            throw ex;
         } catch (DataIntegrityViolationException race) {
 
             Optional<PostbackResult> existing = findExisting(advertiserId, request);
@@ -103,9 +126,12 @@ public class ConversionService {
                         advertiserId,
                         request.orderId()
                 );
+                outcome = PostbackOutcome.DUPLICATE;
                 return existing.get();
             }
             throw race;
+        } finally {
+            affiliateMetrics.stopPostbackTimer(sample, outcome, reason);
         }
     }
 
@@ -210,6 +236,8 @@ public class ConversionService {
             );
 
             commissionRepository.saveAndFlush(commission);
+
+            affiliateMetrics.recordCommissionCreated(campaign.payoutModel());
 
             log.info(
                     "event=COMMISSION_CREATED commissionId={} conversionId={} campaignId={} amount={}",

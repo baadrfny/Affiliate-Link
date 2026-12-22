@@ -5,6 +5,7 @@ import com.affiliateLink.affiliate.entity.AffiliateLink;
 import com.affiliateLink.affiliate.entity.Click;
 import com.affiliateLink.affiliate.entity.Commission;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
 import com.affiliateLink.affiliate.repository.CommissionRepository;
@@ -38,6 +39,7 @@ public class ClickTrackingService {
     private final CommissionRepository commissionRepository;
     private final BudgetService budgetService;
     private final AffiliateProperties affiliateProperties;
+    private final AffiliateMetrics affiliateMetrics;
 
     public ClickTrackingService(AffiliateLinkRepository affiliateLinkRepository,
                                 ParticipationRepository participationRepository,
@@ -46,7 +48,8 @@ public class ClickTrackingService {
                                 OfferApi offerApi,
                                 CommissionRepository commissionRepository,
                                 BudgetService budgetService,
-                                AffiliateProperties affiliateProperties) {
+                                AffiliateProperties affiliateProperties,
+                                AffiliateMetrics affiliateMetrics) {
 
         this.affiliateLinkRepository = affiliateLinkRepository;
         this.participationRepository = participationRepository;
@@ -56,6 +59,7 @@ public class ClickTrackingService {
         this.commissionRepository = commissionRepository;
         this.budgetService = budgetService;
         this.affiliateProperties = affiliateProperties;
+        this.affiliateMetrics = affiliateMetrics;
     }
 
     @Transactional
@@ -100,6 +104,8 @@ public class ClickTrackingService {
 
         Click click = new Click(link.getId(), ipHash, billable);
         clickRepository.saveAndFlush(click);   // flushed: the CPC commission references this click
+
+        affiliateMetrics.recordClick(billable);
 
         log.info("event=CLICK_TRACKED clickId={} campaignId={} billable={}" , click.getId(), campaign.id(), billable);
 

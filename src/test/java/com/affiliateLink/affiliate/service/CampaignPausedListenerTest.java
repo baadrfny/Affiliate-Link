@@ -2,6 +2,7 @@ package com.affiliateLink.affiliate.service;
 
 import com.affiliateLink.affiliate.entity.AffiliateLink;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ParticipationRepository;
 import com.affiliateLink.offer.CampaignPaused;
@@ -26,6 +27,9 @@ class CampaignPausedListenerTest {
 
     @Mock
     private AffiliateLinkRepository affiliateLinkRepository;
+
+    @Mock
+    private AffiliateMetrics affiliateMetrics;
 
     @InjectMocks
     private CampaignPausedListener listener;

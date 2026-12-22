@@ -3,6 +3,7 @@ package com.affiliateLink.affiliate.service;
 import com.affiliateLink.affiliate.dto.CommissionDecisionRequest;
 import com.affiliateLink.affiliate.dto.CommissionResponse;
 import com.affiliateLink.affiliate.entity.Commission;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.common.BadRequestException;
 import com.affiliateLink.common.ResourceNotFoundException;
@@ -29,18 +30,22 @@ public class CommissionService {
     private final OfferApi offerApi;
     private final ProfileApi profileApi;
 
+    private final AffiliateMetrics affiliateMetrics;
+
     private static final Logger log = LoggerFactory.getLogger(CommissionService.class);
 
     public CommissionService(
             CommissionRepository commissionRepository,
             BudgetService budgetService,
             OfferApi offerApi,
-            ProfileApi profileApi
+            ProfileApi profileApi,
+            AffiliateMetrics affiliateMetrics
     ) {
         this.commissionRepository = commissionRepository;
         this.budgetService = budgetService;
         this.offerApi = offerApi;
         this.profileApi = profileApi;
+        this.affiliateMetrics = affiliateMetrics;
     }
 
     @Transactional
@@ -80,6 +85,8 @@ public class CommissionService {
         }
 
         commissionRepository.save(commission);
+
+        affiliateMetrics.recordCommissionDecision(request.decision());
         //reason why ? none
         String reason = DECISION_REFUSE.equals(request.decision()) ? request.reason() : "NONE";
         log.info("event=COMMISSION_DECISION commissionId={} campaignId={} decision={} reason={}",
