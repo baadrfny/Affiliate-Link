@@ -1,4 +1,3 @@
-
 package com.affiliateLink.affiliate.service;
 
 import com.affiliateLink.affiliate.config.AffiliateProperties;
@@ -97,9 +96,16 @@ public class ConversionService {
             );
         } catch (DataIntegrityViolationException race) {
 
-            // A concurrent duplicate may have been inserted by another request.
-            return findExisting(advertiserId, request)
-                    .orElseThrow(() -> race);
+            Optional<PostbackResult> existing = findExisting(advertiserId, request);
+            if (existing.isPresent()) {
+                log.info(
+                        "event=POSTBACK_DUPLICATE advertiserId={} orderId={}",
+                        advertiserId,
+                        request.orderId()
+                );
+                return existing.get();
+            }
+            throw race;
         }
     }
 
@@ -108,13 +114,12 @@ public class ConversionService {
             PostbackRequest request
     ) {
 
-        // 1. Idempotency check.
         Optional<PostbackResult> existing =
                 findExisting(advertiserId, request);
 
         if (existing.isPresent()) {
-            log.debug(
-                    "Postback replay for advertiser {} order {}",
+            log.info(
+                    "event=POSTBACK_DUPLICATE advertiserId={} orderId={}",
                     advertiserId,
                     request.orderId()
             );
@@ -122,7 +127,6 @@ public class ConversionService {
             return existing.get();
         }
 
-        // 2. Find click.
         Click click = clickRepository.findById(request.clickId())
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
@@ -130,22 +134,24 @@ public class ConversionService {
                         )
                 );
 
-        // 3. Find campaign and publisher.
         CampaignContext context = campaignOf(click);
         CampaignInfo campaign = context.campaign();
 
-        // 4. Verify campaign ownership.
         if (!advertiserId.equals(campaign.advertiserId())) {
             throw new AccessDeniedException(
                     "Click does not belong to one of your campaigns"
             );
         }
 
-        // 5. Verify attribution window.
         long windowDays = affiliateProperties.attribution().windowDays();
         LocalDateTime attributionLimit = LocalDateTime.now().minusDays(windowDays);
 
         if (click.getClickedAt().isBefore(attributionLimit)) {
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=ATTRIBUTION_WINDOW_EXCEEDED",
+                    click.getId(),
+                    campaign.id()
+            );
             throw new ConflictException(
                     "Attribution window of "
                             + windowDays
@@ -153,17 +159,23 @@ public class ConversionService {
             );
         }
 
-
-
-        // 6. Only billable clicks can generate conversions.
         if (!click.isBillable()) {
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=NOT_BILLABLE",
+                    click.getId(),
+                    campaign.id()
+            );
             throw new ConflictException(
                     "Only a billable click can be declared"
             );
         }
 
-        // 7. Validate conversion type.
         if (!isTypeAllowed(campaign.payoutModel(), request.type())) {
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=TYPE_NOT_ALLOWED",
+                    click.getId(),
+                    campaign.id()
+            );
             throw new ConflictException(
                     "Conversion type " + request.type()
                             + " is not accepted by "
@@ -172,17 +184,13 @@ public class ConversionService {
             );
         }
 
-        // 8. Calculate commission amount.
         BigDecimal amount = campaign.payoutValue()
                 .setScale(2, RoundingMode.HALF_UP);
 
-        // 9. Reserve budget for CPA/CPL commissions.
-        // CPC commissions are handled by the billable-click flow.
         if (!"CPC".equals(campaign.payoutModel())) {
             budgetService.reserve(campaign.id(), amount);
         }
 
-        // 10. Save conversion.
         Conversion conversion = conversionRepository.saveAndFlush(
                 new Conversion(
                         click.getId(),
@@ -192,7 +200,6 @@ public class ConversionService {
                 )
         );
 
-        // 11. Create commission for CPA/CPL.
         if (!"CPC".equals(campaign.payoutModel())) {
 
             Commission commission = new Commission(
@@ -203,14 +210,21 @@ public class ConversionService {
             );
 
             commissionRepository.saveAndFlush(commission);
+
+            log.info(
+                    "event=COMMISSION_CREATED commissionId={} conversionId={} campaignId={} amount={}",
+                    commission.getId(),
+                    conversion.getId(),
+                    campaign.id(),
+                    amount
+            );
         }
 
         log.info(
-                "Conversion {} created: click={}, advertiser={}, order={}, type={}",
+                "event=POSTBACK_ACCEPTED conversionId={} clickId={} campaignId={} type={}",
                 conversion.getId(),
                 click.getId(),
-                advertiserId,
-                request.orderId(),
+                campaign.id(),
                 request.type()
         );
 
@@ -237,9 +251,6 @@ public class ConversionService {
                 );
     }
 
-    /**
-     * Click -> AffiliateLink -> Participation -> Campaign.
-     */
     private CampaignContext campaignOf(Click click) {
 
         AffiliateLink link =
@@ -277,11 +288,6 @@ public class ConversionService {
         );
     }
 
-    /**
-     * CPC: both types.
-     * CPL: SIGNUP only.
-     * CPA_FIXED / CPA_PERCENT: SALE only.
-     */
     private boolean isTypeAllowed(
             String payoutModel,
             ConversionType type

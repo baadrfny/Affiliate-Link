@@ -140,8 +140,8 @@ public class GlobalExceptionHandler {
             Exception exception,
             HttpServletRequest request
     ) {
-        // The only place where we log the full stack trace
-        log.error("Unexpected error on {}", request.getRequestURI(), exception);
+        //here
+        log.error("Unexpected error on {}", request.getRequestURI(), exception , request.getMethod());
         return buildError(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request);
     }
 

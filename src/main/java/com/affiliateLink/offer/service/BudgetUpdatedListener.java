@@ -24,6 +24,7 @@ class BudgetUpdatedListener {
         log.debug("Received BudgetUpdated for campaign {}: remaining={}",
                 event.campaignId(), event.remainingBudget());
 
+        //stop the campaign if budget < 0
         if (event.remainingBudget() != null
                 && event.remainingBudget().compareTo(BigDecimal.ZERO) <= 0) {
             campaignService.pauseCampaignIfBudgetDepleted(event.campaignId());

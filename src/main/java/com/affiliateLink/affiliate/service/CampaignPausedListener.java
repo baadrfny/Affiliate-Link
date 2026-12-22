@@ -27,12 +27,14 @@ class CampaignPausedListener {
         this.affiliateLinkRepository = affiliateLinkRepository;
     }
 
+    //stop the participation
+
     @ApplicationModuleListener
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     void onCampaignPaused(CampaignPaused event) {
         List<Participation> participations = participationRepository.findByCampaignId(event.campaignId());
         if (participations.isEmpty()) {
-            log.debug("No participations found for campaign {}", event.campaignId());
+            log.info("event=CAMPAIGN_PAUSED campaignId={} deactivatedParticipations=0", event.campaignId());
             return;
         }
 
@@ -43,7 +45,6 @@ class CampaignPausedListener {
         }
 
         participationRepository.saveAll(participations);
-        log.info("Deactivated {} participation(s) for campaign {}",
-                participations.size(), event.campaignId());
+        log.info("event=CAMPAIGN_PAUSED campaignId={} deactivatedParticipations={}",event.campaignId(), participations.size());
     }
 }

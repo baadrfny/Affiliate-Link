@@ -101,6 +101,8 @@ public class ClickTrackingService {
         Click click = new Click(link.getId(), ipHash, billable);
         clickRepository.saveAndFlush(click);   // flushed: the CPC commission references this click
 
+        log.info("event=CLICK_TRACKED clickId={} campaignId={} billable={}" , click.getId(), campaign.id(), billable);
+
         // US4-4: in CPC every billable click earns a commission (no advertiser postback needed).
         if (billable && CPC.equals(campaign.payoutModel())) {
             createCpcCommission(campaign, participation, click);
@@ -119,7 +121,7 @@ public class ClickTrackingService {
         BigDecimal amount = campaign.payoutValue().setScale(2, RoundingMode.HALF_UP);
 
         if (!budgetService.tryReserve(campaign.id(), amount)) {
-            log.info("No CPC commission for click {}: insufficient budget on campaign {}",
+            log.info("event=COMMISSION_SKIPPED_BUDGET clickId={} campaignId={}",
                     click.getId(), campaign.id());
             return;
         }

@@ -16,7 +16,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 @Service
 public class CommissionService {
 
@@ -27,6 +28,8 @@ public class CommissionService {
     private final BudgetService budgetService;
     private final OfferApi offerApi;
     private final ProfileApi profileApi;
+
+    private static final Logger log = LoggerFactory.getLogger(CommissionService.class);
 
     public CommissionService(
             CommissionRepository commissionRepository,
@@ -49,6 +52,7 @@ public class CommissionService {
 
         Long advertiserId = currentAdvertiserId();
 
+        //lock if someone try two times in sm tm (take only one)
         Commission commission = commissionRepository.findByIdForUpdate(commissionId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Commission not found with id: " + commissionId
@@ -58,7 +62,7 @@ public class CommissionService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Campaign not found with id: " + commission.getCampaignId()
                 ));
-
+        //check campaign is it of the same advr id
         if (!advertiserId.equals(campaign.advertiserId())) {
             throw new AccessDeniedException("You are not the advertiser of this campaign");
         }
@@ -68,6 +72,7 @@ public class CommissionService {
 
             case DECISION_REFUSE -> {
                 commission.refuse(request.reason());
+                //take back the budget when he refuse
                 budgetService.release(commission.getCampaignId(), commission.getAmount());
             }
 
@@ -75,6 +80,13 @@ public class CommissionService {
         }
 
         commissionRepository.save(commission);
+        //reason why ? none
+        String reason = DECISION_REFUSE.equals(request.decision()) ? request.reason() : "NONE";
+        log.info("event=COMMISSION_DECISION commissionId={} campaignId={} decision={} reason={}",
+                commission.getId(),
+                commission.getCampaignId(),
+                request.decision(),
+                reason);
         return CommissionResponse.from(commission);
     }
 
