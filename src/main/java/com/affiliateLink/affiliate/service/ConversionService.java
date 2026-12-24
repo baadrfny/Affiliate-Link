@@ -1,15 +1,21 @@
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.dto.PostbackRequest;
 import com.affiliateLink.affiliate.dto.PostbackResponse;
 import com.affiliateLink.affiliate.dto.PostbackResult;
 import com.affiliateLink.affiliate.entity.AffiliateLink;
 import com.affiliateLink.affiliate.entity.Click;
+import com.affiliateLink.affiliate.entity.Commission;
 import com.affiliateLink.affiliate.entity.Conversion;
 import com.affiliateLink.affiliate.entity.ConversionType;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
+import com.affiliateLink.affiliate.metrics.PostbackOutcome;
+import com.affiliateLink.affiliate.metrics.PostbackRejectReason;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
+import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.affiliate.repository.ConversionRepository;
 import com.affiliateLink.affiliate.repository.ParticipationRepository;
 import com.affiliateLink.common.ConflictException;
@@ -17,8 +23,11 @@ import com.affiliateLink.common.ResourceNotFoundException;
 import com.affiliateLink.offer.CampaignInfo;
 import com.affiliateLink.offer.OfferApi;
 import com.affiliateLink.profile.api.ProfileApi;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import io.micrometer.core.instrument.Timer;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,13 +38,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Service
 public class ConversionService {
 
-    private static final Logger log = LoggerFactory.getLogger(ConversionService.class);
+    private static final Logger log =
+            LoggerFactory.getLogger(ConversionService.class);
 
     private static final long ATTRIBUTION_WINDOW_DAYS = 30;
 
@@ -43,134 +55,306 @@ public class ConversionService {
     private final ClickRepository clickRepository;
     private final AffiliateLinkRepository affiliateLinkRepository;
     private final ParticipationRepository participationRepository;
+    private final CommissionRepository commissionRepository;
+
     private final ProfileApi profileApi;
     private final OfferApi offerApi;
+    private final BudgetService budgetService;
+
     private final TransactionTemplate transactionTemplate;
 
-    public ConversionService(ConversionRepository conversionRepository,
-                             ClickRepository clickRepository,
-                             AffiliateLinkRepository affiliateLinkRepository,
-                             ParticipationRepository participationRepository,
-                             ProfileApi profileApi,
-                             OfferApi offerApi,
-                             PlatformTransactionManager transactionManager) {
+    private final AffiliateProperties affiliateProperties;
+
+    private final AffiliateMetrics affiliateMetrics;
+
+    public ConversionService(
+            ConversionRepository conversionRepository,
+            ClickRepository clickRepository,
+            AffiliateLinkRepository affiliateLinkRepository,
+            ParticipationRepository participationRepository,
+            CommissionRepository commissionRepository,
+            ProfileApi profileApi,
+            OfferApi offerApi,
+            BudgetService budgetService,
+            AffiliateProperties affiliateProperties,
+            PlatformTransactionManager transactionManager,
+            AffiliateMetrics affiliateMetrics
+    ) {
         this.conversionRepository = conversionRepository;
         this.clickRepository = clickRepository;
         this.affiliateLinkRepository = affiliateLinkRepository;
         this.participationRepository = participationRepository;
+        this.commissionRepository = commissionRepository;
         this.profileApi = profileApi;
         this.offerApi = offerApi;
+        this.budgetService = budgetService;
+        this.affiliateProperties = affiliateProperties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.affiliateMetrics = affiliateMetrics;
     }
 
-    /**
-     * US3 postback. Not @Transactional itself: the write runs in a TransactionTemplate so a
-     * concurrent duplicate (unique constraint hit) can be answered with 200 after rollback.
-     */
     @PreAuthorize("hasRole('ADVERTISER')")
     public PostbackResult declare(PostbackRequest request) {
+
         Long advertiserId = currentAdvertiserId();
 
+        Timer.Sample sample = affiliateMetrics.startPostbackTimer();
+        PostbackOutcome outcome = PostbackOutcome.REJECTED;
+        PostbackRejectReason reason = PostbackRejectReason.NONE;
+
         try {
-            return transactionTemplate.execute(status -> process(advertiserId, request));
+            PostbackResult result = transactionTemplate.execute(
+                    status -> process(advertiserId, request)
+            );
+
+            if (result != null) {
+                outcome = result.created()
+                        ? PostbackOutcome.ACCEPTED
+                        : PostbackOutcome.DUPLICATE;
+                reason = PostbackRejectReason.NONE;
+            }
+            return result;
+        } catch (ConflictException ex) {
+            reason = PostbackRejectReason.NOT_BILLABLE;
+            throw ex;
         } catch (DataIntegrityViolationException race) {
-            // Two identical postbacks at the same time: the DB unique key kept only one.
-            return findExisting(advertiserId, request)
-                    .orElseThrow(() -> race);
+
+            Optional<PostbackResult> existing = findExisting(advertiserId, request);
+            if (existing.isPresent()) {
+                log.info(
+                        "event=POSTBACK_DUPLICATE advertiserId={} orderId={}",
+                        advertiserId,
+                        request.orderId()
+                );
+                outcome = PostbackOutcome.DUPLICATE;
+                return existing.get();
+            }
+            throw race;
+        } finally {
+            affiliateMetrics.stopPostbackTimer(sample, outcome, reason);
         }
     }
 
-    private PostbackResult process(Long advertiserId, PostbackRequest request) {
+    private PostbackResult process(
+            Long advertiserId,
+            PostbackRequest request
+    ) {
 
-        // 1. Idempotency first: same advertiser + same order number -> 200, nothing created.
-        Optional<PostbackResult> existing = findExisting(advertiserId, request);
+        Optional<PostbackResult> existing =
+                findExisting(advertiserId, request);
+
         if (existing.isPresent()) {
-            log.debug("Postback replay for advertiser {} order {}", advertiserId, request.orderId());
+            log.info(
+                    "event=POSTBACK_DUPLICATE advertiserId={} orderId={}",
+                    advertiserId,
+                    request.orderId()
+            );
+
             return existing.get();
         }
 
-        // 2. Unknown click -> 404.
         Click click = clickRepository.findById(request.clickId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Click not found with id: " + request.clickId()));
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Click not found: " + request.clickId()
+                        )
+                );
 
-        CampaignInfo campaign = campaignOf(click);
+        CampaignContext context = campaignOf(click);
+        CampaignInfo campaign = context.campaign();
 
-        // 3. Campaign belongs to another advertiser -> 403.
         if (!advertiserId.equals(campaign.advertiserId())) {
-            throw new AccessDeniedException("Click does not belong to one of your campaigns");
+            throw new AccessDeniedException(
+                    "Click does not belong to one of your campaigns"
+            );
         }
 
-        // 4. Attribution window (30 days) -> 409.
-        if (click.getClickedAt().isBefore(LocalDateTime.now().minusDays(ATTRIBUTION_WINDOW_DAYS))) {
-            throw new ConflictException("Attribution window of "
-                    + ATTRIBUTION_WINDOW_DAYS + " days exceeded");
+        long windowDays = affiliateProperties.attribution().windowDays();
+        LocalDateTime attributionLimit = LocalDateTime.now().minusDays(windowDays);
+
+        if (click.getClickedAt().isBefore(attributionLimit)) {
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=ATTRIBUTION_WINDOW_EXCEEDED",
+                    click.getId(),
+                    campaign.id()
+            );
+            throw new ConflictException(
+                    "Attribution window of "
+                            + windowDays
+                            + " days exceeded"
+            );
         }
 
-        // 5. Only a billable click can be declared -> 409.
         if (!click.isBillable()) {
-            throw new ConflictException("Only a billable click can be declared");
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=NOT_BILLABLE",
+                    click.getId(),
+                    campaign.id()
+            );
+            throw new ConflictException(
+                    "Only a billable click can be declared"
+            );
         }
 
-        // 6. Type must match the campaign payout model -> 409.
         if (!isTypeAllowed(campaign.payoutModel(), request.type())) {
-            throw new ConflictException("Conversion type " + request.type()
-                    + " is not accepted by a " + campaign.payoutModel() + " campaign");
+            log.warn(
+                    "event=POSTBACK_REJECTED clickId={} campaignId={} reason=TYPE_NOT_ALLOWED",
+                    click.getId(),
+                    campaign.id()
+            );
+            throw new ConflictException(
+                    "Conversion type " + request.type()
+                            + " is not accepted by "
+                            + campaign.payoutModel()
+                            + " campaign"
+            );
         }
 
-        // 7. Create the conversion (single transaction, 201).
+        BigDecimal amount = campaign.payoutValue()
+                .setScale(2, RoundingMode.HALF_UP);
+
+        if (!"CPC".equals(campaign.payoutModel())) {
+            budgetService.reserve(campaign.id(), amount);
+        }
+
         Conversion conversion = conversionRepository.saveAndFlush(
-                new Conversion(click.getId(), advertiserId, request.orderId(), request.type()));
+                new Conversion(
+                        click.getId(),
+                        advertiserId,
+                        request.orderId(),
+                        request.type()
+                )
+        );
 
-        log.info("Conversion {} created: click={}, advertiser={}, order={}, type={}",
-                conversion.getId(), click.getId(), advertiserId,
-                request.orderId(), request.type());
+        if (!"CPC".equals(campaign.payoutModel())) {
 
-        return new PostbackResult(PostbackResponse.from(conversion), true);
+            Commission commission = new Commission(
+                    conversion.getId(),
+                    campaign.id(),
+                    context.publisherId(),
+                    amount
+            );
+
+            commissionRepository.saveAndFlush(commission);
+
+            affiliateMetrics.recordCommissionCreated(campaign.payoutModel());
+
+            log.info(
+                    "event=COMMISSION_CREATED commissionId={} conversionId={} campaignId={} amount={}",
+                    commission.getId(),
+                    conversion.getId(),
+                    campaign.id(),
+                    amount
+            );
+        }
+
+        log.info(
+                "event=POSTBACK_ACCEPTED conversionId={} clickId={} campaignId={} type={}",
+                conversion.getId(),
+                click.getId(),
+                campaign.id(),
+                request.type()
+        );
+
+        return new PostbackResult(
+                PostbackResponse.from(conversion),
+                true
+        );
     }
 
-    private Optional<PostbackResult> findExisting(Long advertiserId, PostbackRequest request) {
+    private Optional<PostbackResult> findExisting(
+            Long advertiserId,
+            PostbackRequest request
+    ) {
         return conversionRepository
-                .findByAdvertiserIdAndExternalConversionId(advertiserId, request.orderId())
-                .map(c -> new PostbackResult(PostbackResponse.from(c), false));
+                .findByAdvertiserIdAndExternalConversionId(
+                        advertiserId,
+                        request.orderId()
+                )
+                .map(conversion ->
+                        new PostbackResult(
+                                PostbackResponse.from(conversion),
+                                false
+                        )
+                );
     }
 
-    /** click -> affiliate link -> participation -> campaign (via OfferApi only). */
-    private CampaignInfo campaignOf(Click click) {
-        AffiliateLink link = affiliateLinkRepository.findById(click.getAffiliateLinkId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Affiliate link not found for click: " + click.getId()));
+    private CampaignContext campaignOf(Click click) {
 
-        Participation participation = participationRepository.findById(link.getParticipationId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Participation not found for click: " + click.getId()));
+        AffiliateLink link =
+                affiliateLinkRepository.findById(
+                        click.getAffiliateLinkId()
+                ).orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Affiliate link not found for click: "
+                                        + click.getId()
+                        )
+                );
 
-        return offerApi.getCampaign(participation.getCampaignId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Campaign not found for click: " + click.getId()));
+        Participation participation =
+                participationRepository.findById(
+                        link.getParticipationId()
+                ).orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Participation not found for click: "
+                                        + click.getId()
+                        )
+                );
+
+        CampaignInfo campaign =
+                offerApi.getCampaign(participation.getCampaignId())
+                        .orElseThrow(() ->
+                                new ResourceNotFoundException(
+                                        "Campaign not found for click: "
+                                                + click.getId()
+                                )
+                        );
+
+        return new CampaignContext(
+                campaign,
+                participation.getPublisherId()
+        );
     }
 
-    /** CPC: both types. CPL: signup only. CPA (fixed/percent): sale only. */
-    private boolean isTypeAllowed(String payoutModel, ConversionType type) {
+    private boolean isTypeAllowed(
+            String payoutModel,
+            ConversionType type
+    ) {
         return switch (payoutModel) {
             case "CPC" -> true;
             case "CPL" -> type == ConversionType.SIGNUP;
-            case "CPA_FIXED", "CPA_PERCENT" -> type == ConversionType.SALE;
+            case "CPA_FIXED", "CPA_PERCENT" ->
+                    type == ConversionType.SALE;
             default -> false;
         };
     }
 
     private Long currentAdvertiserId() {
+
         Authentication authentication =
                 SecurityContextHolder.getContext().getAuthentication();
 
         if (authentication == null
                 || !authentication.isAuthenticated()
                 || authentication instanceof AnonymousAuthenticationToken) {
-            throw new AccessDeniedException("Authenticated advertiser required");
+
+            throw new AccessDeniedException(
+                    "Authenticated advertiser required"
+            );
         }
 
-        return profileApi.findAdvertiserIdByEmail(authentication.getName())
-                .orElseThrow(() -> new AccessDeniedException("Authenticated advertiser not found"));
+        return profileApi.findAdvertiserIdByEmail(
+                authentication.getName()
+        ).orElseThrow(() ->
+                new AccessDeniedException(
+                        "Authenticated advertiser not found"
+                )
+        );
+    }
+
+    private record CampaignContext(
+            CampaignInfo campaign,
+            Long publisherId
+    ) {
     }
 }

@@ -2,6 +2,7 @@ package com.affiliateLink.offer.service;
 
 import com.affiliateLink.common.ConflictException;
 import com.affiliateLink.common.ResourceNotFoundException;
+import com.affiliateLink.offer.CampaignPaused;
 import com.affiliateLink.offer.dto.CampaignResponse;
 import com.affiliateLink.offer.dto.CreateCampaignRequest;
 import com.affiliateLink.offer.entity.Campaign;
@@ -12,6 +13,7 @@ import com.affiliateLink.offer.repository.CampaignRepository;
 import com.affiliateLink.offer.repository.OfferRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,17 +35,20 @@ public class CampaignService {
     private final CampaignMapper campaignMapper;
     private final AdvertiserChecker advertiserChecker;
     private final AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider;
+    private final ApplicationEventPublisher eventPublisher;
 
     public CampaignService(CampaignRepository campaignRepository,
                            OfferRepository offerRepository,
                            CampaignMapper campaignMapper,
                            AdvertiserChecker advertiserChecker,
-                           AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider) {
+                           AuthenticatedAdvertiserProvider authenticatedAdvertiserProvider,
+                           ApplicationEventPublisher eventPublisher) {
         this.campaignRepository = campaignRepository;
         this.offerRepository = offerRepository;
         this.campaignMapper = campaignMapper;
         this.advertiserChecker = advertiserChecker;
         this.authenticatedAdvertiserProvider = authenticatedAdvertiserProvider;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -84,29 +89,21 @@ public class CampaignService {
         authenticatedAdvertiserProvider.checkOwnership(campaign.getOffer().getAdvertiserId());
 
         LocalDate today = LocalDate.now();
+        campaign.checkTransition(target, today);
 
-        // 1. Check first, change nothing yet
-        try {
-            campaign.checkTransition(target, today);
-        } catch (ConflictException e) {
-            log.warn("Status change refused for campaign {}: {}", campaignId, e.getMessage());
-            throw e;
-        }
-
-        // 2. Only one active campaign per offer: pause the old one first
         if (target == CampaignStatus.ACTIVE) {
             pauseOtherActiveCampaigns(campaign, today);
         }
 
-        // 3. Now activate / pause / end this campaign
         campaign.changeStatus(target, today);
         log.info("Campaign {} is now {}", campaignId, target);
+
+        if (target == CampaignStatus.PAUSED || target == CampaignStatus.ENDED) {
+            eventPublisher.publishEvent(new CampaignPaused(campaign.getId()));
+        }
     }
 
-    /**
-     * Called when an advertiser is suspended.
-     * Returns the titles of the offers whose campaigns were paused.
-     */
+
     @Transactional
     public List<String> pauseActiveCampaignsOfAdvertiser(Long advertiserId) {
         List<Campaign> activeCampaigns =
@@ -118,12 +115,29 @@ public class CampaignService {
         for (Campaign campaign : activeCampaigns) {
             campaign.changeStatus(CampaignStatus.PAUSED, today);
             offerTitles.add(campaign.getOffer().getTitle());
+            eventPublisher.publishEvent(new CampaignPaused(campaign.getId()));
         }
 
         log.info("Paused {} active campaign(s) of suspended advertiser {}",
                 activeCampaigns.size(), advertiserId);
         return new ArrayList<>(offerTitles);
     }
+
+
+    @Transactional
+    public void pauseCampaignIfBudgetDepleted(Long campaignId) {
+        if (campaignId == null) {
+            return;
+        }
+        campaignRepository.findById(campaignId).ifPresent(campaign -> {
+            if (campaign.getStatus() == CampaignStatus.ACTIVE) {
+                campaign.changeStatus(CampaignStatus.PAUSED, LocalDate.now());
+                log.info("Campaign {} automatically set to PAUSED because remaining budget reached 0", campaignId);
+                eventPublisher.publishEvent(new CampaignPaused(campaign.getId()));
+            }
+        });
+    }
+
 
     private void pauseOtherActiveCampaigns(Campaign campaignToActivate, LocalDate today) {
         Long offerId = campaignToActivate.getOffer().getId();

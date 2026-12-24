@@ -1,5 +1,6 @@
 package com.affiliateLink.affiliate.service;
 
+import com.affiliateLink.affiliate.config.AffiliateProperties;
 import com.affiliateLink.affiliate.dto.PostbackRequest;
 import com.affiliateLink.affiliate.dto.PostbackResult;
 import com.affiliateLink.affiliate.entity.AffiliateLink;
@@ -7,8 +8,10 @@ import com.affiliateLink.affiliate.entity.Click;
 import com.affiliateLink.affiliate.entity.Conversion;
 import com.affiliateLink.affiliate.entity.ConversionType;
 import com.affiliateLink.affiliate.entity.Participation;
+import com.affiliateLink.affiliate.metrics.AffiliateMetrics;
 import com.affiliateLink.affiliate.repository.AffiliateLinkRepository;
 import com.affiliateLink.affiliate.repository.ClickRepository;
+import com.affiliateLink.affiliate.repository.CommissionRepository;
 import com.affiliateLink.affiliate.repository.ConversionRepository;
 import com.affiliateLink.affiliate.repository.ParticipationRepository;
 import com.affiliateLink.common.ConflictException;
@@ -58,18 +61,28 @@ class ConversionServiceTest {
     @Mock ClickRepository clickRepository;
     @Mock AffiliateLinkRepository affiliateLinkRepository;
     @Mock ParticipationRepository participationRepository;
+    @Mock CommissionRepository commissionRepository;
     @Mock ProfileApi profileApi;
     @Mock OfferApi offerApi;
+    @Mock BudgetService budgetService;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock AffiliateMetrics affiliateMetrics;
 
     private ConversionService service;
     private Click click;
 
     @BeforeEach
     void setUp() {
+        AffiliateProperties affiliateProperties = new AffiliateProperties(
+                new AffiliateProperties.Attribution(30),
+                new AffiliateProperties.Click(600),
+                new AffiliateProperties.Postback(5)
+        );
+
         service = new ConversionService(conversionRepository, clickRepository,
                 affiliateLinkRepository, participationRepository,
-                profileApi, offerApi, transactionManager);
+                commissionRepository, profileApi, offerApi, budgetService,
+                affiliateProperties, transactionManager, affiliateMetrics);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(EMAIL, null,
@@ -124,7 +137,7 @@ class ConversionServiceTest {
 
         assertThat(result.created()).isFalse();
         verify(conversionRepository, never()).saveAndFlush(any());
-        verify(clickRepository, never()).findById(any());   // idempotency checked first
+        verify(clickRepository, never()).findById(any());
     }
 
     @Test

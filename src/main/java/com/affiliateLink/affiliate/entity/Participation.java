@@ -41,4 +41,8 @@ public class Participation {
     public Long getPublisherId() { return publisherId; }
     public String getStatus() { return status; }
     public LocalDateTime getJoinedAt() { return joinedAt; }
+
+    public void deactivate() {
+        this.status = "INACTIVE";
+    }
 }

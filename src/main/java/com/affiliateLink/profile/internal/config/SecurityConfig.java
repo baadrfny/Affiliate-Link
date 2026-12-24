@@ -76,6 +76,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH,
                                 "/api/campaigns/**"
                         ).hasRole("ADVERTISER")
+                        .requestMatchers(HttpMethod.PATCH,
+                                "/api/commissions/**"
+                        ).hasRole("ADVERTISER")
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness",
+                                "/actuator/info"
+                        ).permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
+
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exception -> exception

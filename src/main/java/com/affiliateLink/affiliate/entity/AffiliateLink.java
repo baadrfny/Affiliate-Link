@@ -35,4 +35,9 @@ public class AffiliateLink {
     public String getTrackingCode() { return trackingCode; }
     public boolean isActive() { return active; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
 }

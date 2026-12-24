@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
-
+import com.affiliateLink.profile.api.PublisherInfo;
 @Service
 @Transactional(readOnly = true)
 class ProfileApiService implements ProfileApi {
@@ -60,4 +60,28 @@ class ProfileApiService implements ProfileApi {
         log.debug("ProfileApi: {} active publisher(s) found", activePublishers.size());
         return publisherMapper.toContacts(activePublishers);
     }
+
+    @Override
+    public Optional<PublisherInfo> getPublisher(Long publisherId) {
+        return publisherRepository.findById(publisherId)
+                .map(publisher -> new PublisherInfo(
+                        publisher.getId(),
+                        publisher.getStatu().name()
+                ));
+    }
+
+
+
+    @Override
+    public Optional<PublisherInfo> getPublisherByEmail(String email) {
+        log.debug("ProfileApi: resolving publisher from email");
+
+        return publisherRepository.findByEmail(email)
+                .map(publisher -> new PublisherInfo(
+                        publisher.getId(),
+                        publisher.getStatu().name()
+                ));
+    }
+
+
 }

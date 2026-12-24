@@ -7,4 +7,5 @@ import java.util.Optional;
 
 public interface AffiliateLinkRepository extends JpaRepository<AffiliateLink, Long> {
     Optional<AffiliateLink> findByTrackingCode(String trackingCode);
+    Optional<AffiliateLink> findByParticipationId(Long participationId);
 }

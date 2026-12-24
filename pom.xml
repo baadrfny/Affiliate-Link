@@ -224,6 +224,14 @@
 			<scope>test</scope>
 		</dependency>
 
+		<!-- Rate limiting (Bucket4j, token bucket) -->
+
+		<dependency>
+			<groupId>com.bucket4j</groupId>
+			<artifactId>bucket4j_jdk17-core</artifactId>
+			<version>8.23.0</version>
+		</dependency>
+
 		<!-- Awaitility for asynchronous event tests -->
 
 		<dependency>
@@ -251,6 +259,22 @@
 			<artifactId>jjwt-jackson</artifactId>
 			<version>0.12.6</version>
 			<scope>runtime</scope>
+		</dependency>
+
+
+
+<!--		Actuator-->
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+
+<!--		//opentelemetry-->
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
 		</dependency>
 
 	</dependencies>
