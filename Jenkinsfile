@@ -25,17 +25,11 @@ pipeline {
 
         stage('Build & Tests') {
             steps {
-                sh './mvnw -B clean verify'
+                sh 'chmod +x mvnw && ./mvnw -B clean verify'
             }
             post {
                 always {
                     junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
-                    jacoco(
-                        execPattern: 'target/jacoco.exec',
-                        classPattern: 'target/classes',
-                        sourcePattern: 'src/main/java',
-                        exclusionPattern: '**/*Test*'
-                    )
                 }
             }
         }
@@ -101,7 +95,7 @@ pipeline {
 
     post {
         always {
-            sh 'docker logout || true'
+            sh 'if command -v docker >/dev/null 2>&1; then docker logout || true; fi'
         }
     }
 }
