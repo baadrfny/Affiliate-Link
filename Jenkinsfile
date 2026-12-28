@@ -79,7 +79,7 @@ pipeline {
             steps {
                 sshagent(credentials: ['deploy-ssh-key']) {
                     sh '''#!/usr/bin/env bash
-set -euo pipefail
+set -eu
 SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 REMOTE="$VPS_USER@$VPS_HOST"
 
@@ -136,7 +136,7 @@ REMOTE_DEPLOY
             steps {
                 sshagent(credentials: ['deploy-ssh-key']) {
                     sh '''#!/usr/bin/env bash
-set -euo pipefail
+set -eu
 SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "curl -fsS --retry 5 --retry-delay 5 '$HEALTH_URL' | grep -q '\\"UP\\"'"
                     '''
