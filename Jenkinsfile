@@ -43,7 +43,9 @@ pipeline {
 
         stage('Build & Tests') {
             steps {
-                sh 'chmod +x mvnw && ./mvnw -B clean verify'
+                retry(2) {
+                    sh 'chmod +x mvnw && ./mvnw -B clean verify'
+                }
             }
             post {
                 always {
