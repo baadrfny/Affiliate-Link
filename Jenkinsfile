@@ -1,6 +1,8 @@
 pipeline {
     agent any
 
+    tools { jdk 'jdk17' }
+
     options {
         timestamps()
         disableConcurrentBuilds()
@@ -9,8 +11,11 @@ pipeline {
 
     environment {
         IMAGE       = 'baadrfny/affiliatelink'
-        APP_URL     = 'http://localhost:8080'
-        COMPOSE_DIR = '/home/deploy/affiliatelink'
+        DOMAIN      = 'affiliatelinko.duckdns.org'
+        VPS_HOST    = '169.58.143.139'
+        VPS_USER    = 'deploy'
+        COMPOSE_DIR = '/opt/affiliatelink-badr'
+        HEALTH_URL  = 'http://127.0.0.1:8082/actuator/health'
     }
 
     stages {
@@ -73,10 +78,54 @@ pipeline {
             when { branch 'main' }
             steps {
                 sshagent(credentials: ['deploy-ssh-key']) {
-                    sh '''
-                        set -eu
-                        ssh -o StrictHostKeyChecking=no deploy@your-vps-host \
-                            "cd $COMPOSE_DIR && IMAGE_TAG=$TAG docker compose pull && IMAGE_TAG=$TAG docker compose up -d --remove-orphans"
+                    sh '''#!/usr/bin/env bash
+set -euo pipefail
+SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+REMOTE="$VPS_USER@$VPS_HOST"
+
+PREVIOUS=$(ssh $SSH_OPTS "$REMOTE" "cd '$COMPOSE_DIR' && cat .current_tag 2>/dev/null || echo latest")
+echo "Current tag: $PREVIOUS -> deploying: $TAG"
+
+ssh $SSH_OPTS "$REMOTE" "bash -s -- '$TAG' '$PREVIOUS'" <<'REMOTE_DEPLOY'
+set -euo pipefail
+cd /opt/affiliatelink-badr
+TARGET="$1"
+PREVIOUS="$2"
+COMPOSE="docker compose -p affiliatelink-badr -f compose.prod.yaml"
+HEALTH_URL="http://127.0.0.1:8082/actuator/health"
+
+healthy() {
+  for i in $(seq 1 24); do
+    cid=$($COMPOSE ps -q app 2>/dev/null || true)
+    if [ -n "$cid" ]; then
+      status=$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo starting)
+    else
+      status=starting
+    fi
+    if [ "$status" = "healthy" ] && curl -fsS "$HEALTH_URL" | grep -q '"UP"'; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+deploy() {
+  IMAGE_TAG="$1" $COMPOSE pull app
+  IMAGE_TAG="$1" $COMPOSE up -d --remove-orphans
+}
+
+deploy "$TARGET"
+if healthy; then
+  printf '%s\n' "$TARGET" > .current_tag
+  echo "Deployed $TARGET"
+else
+  echo "Smoke test failed for $TARGET, rolling back to $PREVIOUS" >&2
+  deploy "$PREVIOUS"
+  healthy || echo "WARNING: rollback target $PREVIOUS is not healthy either" >&2
+  exit 1
+fi
+REMOTE_DEPLOY
                     '''
                 }
             }
@@ -85,10 +134,13 @@ pipeline {
         stage('Smoke Test') {
             when { branch 'main' }
             steps {
-                sh '''
-                    set -eu
-                    curl -fsS --retry 5 --retry-delay 5 "$APP_URL/actuator/health" | grep -q '"UP"'
-                '''
+                sshagent(credentials: ['deploy-ssh-key']) {
+                    sh '''#!/usr/bin/env bash
+set -euo pipefail
+SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "curl -fsS --retry 5 --retry-delay 5 '$HEALTH_URL' | grep -q '\\"UP\\"'"
+                    '''
+                }
             }
         }
     }

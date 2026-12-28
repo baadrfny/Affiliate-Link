@@ -1,0 +1,17 @@
+.git/
+.github/
+.idea/
+target/
+*.log
+*.md
+postman/
+docs/
+infra/
+.env
+.env.*
+!.env.example
+compose*.yaml
+compose*.yml
+Dockerfile
+.dockerignore
+.sonar/
