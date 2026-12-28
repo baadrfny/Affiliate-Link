@@ -1,16 +1,18 @@
 pipeline {
     agent any
 
-    tools { jdk 'jdk17' }
-
     options {
         timestamps()
         disableConcurrentBuilds()
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
     environment {
-        IMAGE       = 'baadrfny/affiliatelink'
+        IMAGE       = 'badrfenni/affiliatelink'
         DOMAIN      = 'affiliatelinko.duckdns.org'
         VPS_HOST    = '169.58.143.139'
         VPS_USER    = 'deploy'
@@ -22,8 +24,19 @@ pipeline {
         stage('Version') {
             steps {
                 script {
+                    def branch = env.BRANCH_NAME ?: env.GIT_BRANCH ?: ''
+                    branch = branch.replaceFirst(/^refs\/heads\//, '').replaceFirst(/^origin\//, '')
+                    if (!branch || branch == 'HEAD') {
+                        branch = sh(
+                            script: "git for-each-ref --points-at HEAD --format='%(refname:short)' refs/remotes/origin | sed -n 's#^origin/##p' | head -n1",
+                            returnStdout: true
+                        ).trim()
+                    }
+                    env.BRANCH_NAME = branch ?: 'main'
+                    env.GIT_BRANCH = "origin/${env.BRANCH_NAME}"
                     def sha = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
                     env.TAG = "${env.BUILD_NUMBER}-${sha}"
+                    echo "Branch: ${env.BRANCH_NAME}, tag: ${env.TAG}"
                 }
             }
         }
@@ -34,18 +47,14 @@ pipeline {
             }
             post {
                 always {
-                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml,target/failsafe-reports/*.xml'
                 }
             }
         }
 
         stage('Docker Image') {
             when {
-                anyOf {
-                    branch 'main'
-                    branch 'develop'
-                    branch 'feature/production-ready'
-                }
+                expression { env.BRANCH_NAME in ['main', 'develop', 'feature/production-ready'] }
             }
             steps {
                 withCredentials([usernamePassword(
@@ -64,7 +73,7 @@ pipeline {
         }
 
         stage('Publish Latest') {
-            when { branch 'main' }
+            when { expression { env.BRANCH_NAME == 'main' } }
             steps {
                 sh '''
                     set -eu
@@ -75,7 +84,7 @@ pipeline {
         }
 
         stage('Deploy') {
-            when { branch 'main' }
+            when { expression { env.BRANCH_NAME == 'main' } }
             steps {
                 sshagent(credentials: ['deploy-ssh-key']) {
                     sh '''#!/usr/bin/env bash
@@ -86,11 +95,12 @@ REMOTE="$VPS_USER@$VPS_HOST"
 PREVIOUS=$(ssh $SSH_OPTS "$REMOTE" "cd '$COMPOSE_DIR' && cat .current_tag 2>/dev/null || echo latest")
 echo "Current tag: $PREVIOUS -> deploying: $TAG"
 
-ssh $SSH_OPTS "$REMOTE" "bash -s -- '$TAG' '$PREVIOUS'" <<'REMOTE_DEPLOY'
+ssh $SSH_OPTS "$REMOTE" "bash -s -- '$TAG' '$PREVIOUS' '$IMAGE'" <<'REMOTE_DEPLOY'
 set -euo pipefail
 cd /opt/affiliatelink-badr
 TARGET="$1"
 PREVIOUS="$2"
+IMAGE_NAME="$3"
 COMPOSE="docker compose -p affiliatelink-badr -f compose.prod.yaml"
 HEALTH_URL="http://127.0.0.1:8082/actuator/health"
 
@@ -111,8 +121,8 @@ healthy() {
 }
 
 deploy() {
-  IMAGE_TAG="$1" $COMPOSE pull app
-  IMAGE_TAG="$1" $COMPOSE up -d --remove-orphans
+  IMAGE="$IMAGE_NAME" IMAGE_TAG="$1" $COMPOSE pull app
+  IMAGE="$IMAGE_NAME" IMAGE_TAG="$1" $COMPOSE up -d --remove-orphans
 }
 
 deploy "$TARGET"
@@ -132,13 +142,13 @@ REMOTE_DEPLOY
         }
 
         stage('Smoke Test') {
-            when { branch 'main' }
+            when { expression { env.BRANCH_NAME == 'main' } }
             steps {
                 sshagent(credentials: ['deploy-ssh-key']) {
                     sh '''#!/usr/bin/env bash
 set -eu
 SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "curl -fsS --retry 5 --retry-delay 5 '$HEALTH_URL' | grep -q '\\"UP\\"'"
+ssh $SSH_OPTS "$VPS_USER@$VPS_HOST" "curl -fsS --retry 5 --retry-delay 5 '$HEALTH_URL' | grep -q UP"
                     '''
                 }
             }

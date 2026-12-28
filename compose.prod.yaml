@@ -2,7 +2,7 @@ name: affiliatelink-badr
 
 services:
   app:
-    image: ${IMAGE:-baadrfny/affiliatelink}:${IMAGE_TAG:-latest}
+    image: ${IMAGE:-badrfenni/affiliatelink}:${IMAGE_TAG:-latest}
     container_name: affiliatelink-badr-app
     restart: unless-stopped
     env_file:
