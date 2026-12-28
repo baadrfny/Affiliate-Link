@@ -17,12 +17,11 @@ spring:
       pageable:
         max-page-size: 50
 
-
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       probes:
@@ -32,19 +31,15 @@ management:
     sampling:
       probability: 1.0
   otlp:
+    metrics:
+      export:
+        base-time-unit: seconds
+        step: 10s   # faster results while testing
+        url: http://localhost:4318/v1/metrics
     tracing:
       endpoint: http://localhost:4318/v1/traces
     logging:
       endpoint: http://localhost:4318/v1/logs
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: http://localhost:4318/v1/traces
-    logging:
-      export:
-        otlp:
-          endpoint: http://localhost:4318/v1/logs
   info:
     env:
       enabled: true

@@ -277,6 +277,13 @@
 			<artifactId>spring-boot-starter-opentelemetry</artifactId>
 		</dependency>
 
+<!--		loggs for grafana-->
+		<dependency>
+			<groupId>io.opentelemetry.instrumentation</groupId>
+			<artifactId>opentelemetry-logback-appender-1.0</artifactId>
+			<version>2.28.1-alpha</version>
+		</dependency>
+
 	</dependencies>
 
 	<!-- ================= BUILD ================= -->

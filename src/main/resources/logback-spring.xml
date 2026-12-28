@@ -7,7 +7,11 @@
         </encoder>
     </appender>
 
+    Link the logs with OpenTelemetry for collect and monitor logs in grafana monitoring
+    <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender"/>
+
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="OTEL"/>
     </root>
 </configuration>

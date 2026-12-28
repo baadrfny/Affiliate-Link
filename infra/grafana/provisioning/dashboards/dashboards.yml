@@ -1,0 +1,14 @@
+apiVersion: 1
+
+providers:
+  - name: affiliate-link
+    orgId: 1
+    folder: Affiliate Link
+    folderUid: affiliate-link
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards
+      foldersFromFilesStructure: false

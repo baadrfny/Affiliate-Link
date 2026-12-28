@@ -29,6 +29,7 @@ public class Budget {
         if (remainingBudget.compareTo(amount) < 0) {
             throw new ConflictException("Insufficient remaining campaign budget");
         }
+        //subtract
         remainingBudget = remainingBudget.subtract(amount);
     }
 
