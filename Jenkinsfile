@@ -59,17 +59,19 @@ pipeline {
                 expression { env.BRANCH_NAME in ['main', 'develop', 'feature/production-ready'] }
             }
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub',
-                    usernameVariable: 'DOCKERHUB_USER',
-                    passwordVariable: 'DOCKERHUB_TOKEN'
-                )]) {
-                    sh '''
-                        set -eu
-                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
-                        docker build -t "$IMAGE:$TAG" .
-                        docker push "$IMAGE:$TAG"
-                    '''
+                retry(2) {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )]) {
+                        sh '''
+                            set -eu
+                            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+                            docker build -t "$IMAGE:$TAG" .
+                            docker push "$IMAGE:$TAG"
+                        '''
+                    }
                 }
             }
         }
@@ -77,11 +79,13 @@ pipeline {
         stage('Publish Latest') {
             when { expression { env.BRANCH_NAME == 'main' } }
             steps {
-                sh '''
-                    set -eu
-                    docker tag "$IMAGE:$TAG" "$IMAGE:latest"
-                    docker push "$IMAGE:latest"
-                '''
+                retry(2) {
+                    sh '''
+                        set -eu
+                        docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+                        docker push "$IMAGE:latest"
+                    '''
+                }
             }
         }
 
